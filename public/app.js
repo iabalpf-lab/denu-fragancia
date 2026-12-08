@@ -59,13 +59,15 @@ const insumo = (id) => S.ins.find((i) => i.id === id);
 
 /* ---------- Carga de datos ---------- */
 async function cargarCatalogo() {
-  const [p, i, r] = await Promise.all([
+  const [p, i, r, c] = await Promise.all([
     sb.from('productos_info').select('*').order('orden').order('id'),
     sb.from('stock_insumos').select('*').order('orden').order('id'),
     sb.from('receta').select('*'),
+    sb.from('movimientos').select('id').eq('tipo', 'conteo').limit(1),
   ]);
-  if (p.error || i.error || r.error) throw p.error || i.error || r.error;
-  S.prods = p.data.map((x) => ({ ...x, precio: +x.precio, costo: +x.costo }));
+  if (p.error || i.error || r.error || c.error) throw p.error || i.error || r.error || c.error;
+  S.hayConteo = c.data.length > 0;  // ¿se hizo alguna vez un conteo de stock?
+  S.prods = p.data.map((x) => ({ ...x, precio: +x.precio, costo: +x.costo, disponibles: x.disponibles == null ? null : +x.disponibles }));
   S.ins = i.data.map((x) => ({ ...x, costo: +x.costo, stock: +x.stock, minimo: +x.minimo }));
   S.receta = r.data.map((x) => ({ ...x, cantidad: +x.cantidad }));
 }
@@ -125,13 +127,15 @@ function cambiarCant(id, d) {
   guardarCarrito(); pintarProductos(); pintarCarrito();
 }
 function disponibles(p) {
-  // Cuántas unidades quedan si se descuenta lo que ya está en el carrito
-  // El packaging no limita la venta: solo cuentan líquido, envase, frasco, etc.
+  // Fuente: "disponibles" de la vista productos_info (calculado en la base, sin packaging).
+  // Si hay cosas en el carrito que comparten insumos con este producto, se descuenta eso.
+  const base = p.disponibles;
+  if (base == null) return null;
   const rec = S.receta.filter((r) => r.producto_id === p.id && !insumo(r.insumo_id)?.es_packaging);
-  if (!rec.length) return null;
   const usado = {};
   for (const [id, q] of Object.entries(S.cart)) for (const r of S.receta.filter((x) => x.producto_id === +id)) usado[r.insumo_id] = (usado[r.insumo_id] || 0) + r.cantidad * q;
-  return Math.min(...rec.map((r) => { const i = insumo(r.insumo_id); return Math.floor(Math.max(0, (i?.stock || 0) - (usado[r.insumo_id] || 0)) / r.cantidad); }));
+  if (!rec.some((r) => usado[r.insumo_id])) return base;
+  return Math.min(base, ...rec.map((r) => { const i = insumo(r.insumo_id); return Math.floor(Math.max(0, (i?.stock || 0) - (usado[r.insumo_id] || 0)) / r.cantidad); }));
 }
 function pintarVender() {
   // Saca del carrito guardado productos que ya no existen o no se venden
@@ -146,8 +150,8 @@ function pintarVender() {
     <div><small>Ventas de hoy</small><b class="num">${hv.length}</b></div>`;
   const cats = ['Todas', ...new Set(S.prods.filter((p) => p.activo).map((p) => p.categoria))];
   $('#cats').innerHTML = cats.map((c) => `<button data-cat="${esc(c)}" class="${c === S.cat ? 'on' : ''}">${esc(c)}</button>`).join('');
-  const sinConteo = S.ins.length && S.ins.every((i) => i.stock <= 0);
-  $('#avisoConteo').hidden = !sinConteo;
+  // El cartel solo aparece si nunca se registró un conteo de stock
+  $('#avisoConteo').hidden = S.hayConteo !== false;
   pintarProductos(); pintarCarrito();
 }
 function pintarProductos() {
