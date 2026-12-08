@@ -126,7 +126,8 @@ function cambiarCant(id, d) {
 }
 function disponibles(p) {
   // Cuántas unidades quedan si se descuenta lo que ya está en el carrito
-  const rec = S.receta.filter((r) => r.producto_id === p.id);
+  // El packaging no limita la venta: solo cuentan líquido, envase, frasco, etc.
+  const rec = S.receta.filter((r) => r.producto_id === p.id && !insumo(r.insumo_id)?.es_packaging);
   if (!rec.length) return null;
   const usado = {};
   for (const [id, q] of Object.entries(S.cart)) for (const r of S.receta.filter((x) => x.producto_id === +id)) usado[r.insumo_id] = (usado[r.insumo_id] || 0) + r.cantidad * q;
@@ -179,7 +180,7 @@ function pintarCarrito() {
   document.body.classList.toggle('con-carrito', !!n);
   bar.innerHTML = `<span class="bv-info"><b>${n} ${n === 1 ? 'ítem' : 'ítems'}</b><span class="num">${plata(total)}</span></span><button class="btn" data-abrir-hoja>Ver carrito · Cobrar</button>`;
   // Panel del carrito
-  const sinStock = ids.filter((id) => S.receta.some((r) => r.producto_id === id) && faltante(id));
+  const sinStock = ids.filter((id) => faltante(id));
   $('#hojaTit').textContent = n ? `Carrito (${n})` : 'Carrito';
   $('#carrito').innerHTML = ids.length ? `
     <div class="lineas">${ids.map((id) => { const p = prod(id); return `<div class="linea">
@@ -202,7 +203,7 @@ function faltante(id) {
   // true si con lo cargado en el carrito se pasa del stock de algún insumo
   const usado = {};
   for (const [pid, q] of Object.entries(S.cart)) for (const r of S.receta.filter((x) => x.producto_id === +pid)) usado[r.insumo_id] = (usado[r.insumo_id] || 0) + r.cantidad * q;
-  return S.receta.filter((r) => r.producto_id === id).some((r) => usado[r.insumo_id] > (insumo(r.insumo_id)?.stock || 0));
+  return S.receta.filter((r) => r.producto_id === id && !insumo(r.insumo_id)?.es_packaging).some((r) => usado[r.insumo_id] > (insumo(r.insumo_id)?.stock || 0));
 }
 function abrirHoja() {
   const h = $('#hoja'); h.hidden = false; document.body.classList.add('hoja-on');
@@ -314,6 +315,14 @@ function editarVenta(v) {
 
 /* ---------- STOCK ---------- */
 $('#stockModo').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (!b) return; S.modoStock = b.dataset.m; S.conteo = false; $$('#stockModo button').forEach((x) => x.classList.toggle('on', x === b)); pintarStock(); });
+new MutationObserver(() => etiquetar($('#stockBody'))).observe($('#stockBody'), { childList: true });
+function etiquetar(root) {
+  // En el celular las tablas se apilan: cada celda muestra el nombre de su columna
+  for (const t of $$('table.stack', root)) {
+    const cab = $$('thead th', t).map((th) => th.textContent);
+    for (const tr of $$('tbody tr', t)) [...tr.cells].forEach((td, k) => { td.dataset.l = cab[k] || ''; });
+  }
+}
 function nivel(i) { return i.stock <= 0 ? 'cero' : i.stock <= i.minimo ? 'poco' : ''; }
 function pintarStock() {
   const body = $('#stockBody');
@@ -327,17 +336,20 @@ function pintarStock() {
     return;
   }
   if (S.modoStock === 'catalogo') return pintarCatalogo(body);
-  const bajos = S.ins.filter((i) => i.activo && i.stock <= i.minimo);
-  const grupos = [...new Set(S.ins.filter((i) => i.activo).map((i) => i.grupo))];
+  const activos = S.ins.filter((i) => i.activo), prodIns = activos.filter((i) => !i.es_packaging), pack = activos.filter((i) => i.es_packaging);
+  const bajos = prodIns.filter((i) => i.stock <= i.minimo);
+  const grupos = [...new Set(prodIns.map((i) => i.grupo))];
+  const tabla = (lista) => `<table class="tabla stack"><thead><tr><th>Insumo</th><th class="r">Stock</th><th class="r">Avisar con</th></tr></thead><tbody>
+      ${lista.map((i) => `<tr><td>${esc(i.nombre)}</td>
+        <td class="r num">${S.conteo ? `<input class="in" type="number" inputmode="decimal" min="0" step="any" data-conteo="${i.id}" value="${i.stock}" aria-label="Stock de ${esc(i.nombre)}">` : `<span class="semaf ${nivel(i)}"></span>${cant(i.stock, i.unidad)}`}</td>
+        <td class="r num muted">${cant(i.minimo, i.unidad)}</td></tr>`).join('')}</tbody></table>`;
   body.innerHTML = `
     ${S.conteo ? `<div class="tarjeta"><b>Conteo de stock.</b> Escribí lo que hay realmente. Lo que no toques queda igual. <span class="muted">Líquidos en ml.</span></div>`
       : bajos.length ? `<div class="alertas"><b>Hay que reponer (${bajos.length})</b><ul>${bajos.map((i) => `<li>${esc(i.nombre)}: quedan ${cant(i.stock, i.unidad)}</li>`).join('')}</ul></div>` : ''}
     <div class="fila" style="margin-bottom:6px">${S.conteo ? '<button class="btn lite" id="cCancel">Cancelar</button><button class="btn" id="cGuardar">Guardar conteo</button>'
       : '<button class="btn" id="cEmpezar">Hacer conteo</button><button class="btn sec" id="iNuevo">Agregar insumo</button>'}</div>
-    ${grupos.map((g) => `<h3>${esc(g)}</h3><table class="tabla stack"><thead><tr><th>Insumo</th><th class="r">Stock</th><th class="r">Avisar con</th></tr></thead><tbody>
-      ${S.ins.filter((i) => i.activo && i.grupo === g).map((i) => `<tr><td>${esc(i.nombre)}</td>
-        <td class="r num">${S.conteo ? `<input class="in" type="number" inputmode="decimal" min="0" step="any" data-conteo="${i.id}" value="${i.stock}" aria-label="Stock de ${esc(i.nombre)}">` : `<span class="semaf ${nivel(i)}"></span>${cant(i.stock, i.unidad)}`}</td>
-        <td class="r num muted">${cant(i.minimo, i.unidad)}</td></tr>`).join('')}</tbody></table>`).join('')}`;
+    ${grupos.map((g) => `<h3>${esc(g)}</h3>${tabla(prodIns.filter((i) => i.grupo === g))}`).join('')}
+    ${pack.length ? `<h2 class="sec-pack">Packaging</h2><p class="muted" style="font-size:14px">No limita lo que se puede vender. Se descuenta al vender (puede quedar en negativo) y suma al costo de cada venta.</p>${tabla(pack)}` : ''}`;
 }
 $('#stockBody').addEventListener('click', async (e) => {
   const t = e.target;
@@ -362,10 +374,11 @@ function nuevoInsumo() {
     <label class="campo" for="nUni">Se cuenta en</label><select class="in" id="nUni"><option value="u">Unidades</option><option value="ml">Mililitros (ml)</option></select>
     <div class="fila"><div><label class="campo" for="nCos">Costo por unidad o ml ($)</label><input class="in" id="nCos" type="number" inputmode="decimal" step="any" min="0"></div>
     <div><label class="campo" for="nMin">Avisar cuando queden</label><input class="in" id="nMin" type="number" inputmode="decimal" step="any" min="0" value="0"></div></div>
+    <label class="check"><input type="checkbox" id="nPack"> Es packaging (no limita la venta)</label>
     <div class="fila"><button class="btn lite" data-cerrar>Cancelar</button><button class="btn" id="nOk">Agregar</button></div>`, (c, cerrar) => {
     $('#nOk', c).onclick = async () => {
       const nombre = $('#nNom', c).value.trim(); if (!nombre) return toast('Poné un nombre', true);
-      const { error } = await sb.from('insumos').insert({ nombre, grupo: $('#nGru', c).value.trim() || 'Otros', unidad: $('#nUni', c).value, costo: +$('#nCos', c).value || 0, minimo: +$('#nMin', c).value || 0, orden: 1000 });
+      const { error } = await sb.from('insumos').insert({ nombre, grupo: $('#nGru', c).value.trim() || 'Otros', unidad: $('#nUni', c).value, costo: +$('#nCos', c).value || 0, minimo: +$('#nMin', c).value || 0, es_packaging: $('#nPack', c).checked, orden: 1000 });
       if (error) return fallo(error, 'agregar el insumo (¿ya existe ese nombre?)');
       cerrar(); toast('Insumo agregado'); refrescar();
     };
@@ -391,10 +404,11 @@ function pintarCatalogo(body) {
         <div class="ri"><select class="in" data-rnuevo="${p.id}"><option value="">+ Agregar insumo…</option>${opts}</select><input class="in" type="number" inputmode="decimal" min="0" step="any" data-rnc="${p.id}" placeholder="Cant." aria-label="Cantidad"><button class="mini" data-radd="${p.id}" aria-label="Agregar">✓</button></div></div>
       </details>`; }).join('')}`).join('')}
     <h2>Costo de los insumos</h2>
-    <p class="muted">Se actualiza solo cuando cargás una compra con importe. Lo podés corregir acá.</p>
-    <table class="tabla stack"><thead><tr><th>Insumo</th><th class="r">Costo ($ por u o ml)</th><th class="r">Avisar con</th></tr></thead><tbody>
+    <p class="muted">El costo se actualiza solo cuando cargás una compra con importe; lo podés corregir acá. Marcá "Packaging" en los insumos que no tienen que limitar lo que se puede vender.</p>
+    <table class="tabla stack"><thead><tr><th>Insumo</th><th class="r">Costo ($ por u o ml)</th><th class="r">Avisar con</th><th class="r">Packaging</th></tr></thead><tbody>
     ${S.ins.map((i) => `<tr><td>${esc(i.nombre)}</td><td class="r"><input class="in" type="number" inputmode="decimal" min="0" step="any" data-icosto="${i.id}" value="${i.costo}"></td>
-      <td class="r"><input class="in" type="number" inputmode="decimal" min="0" step="any" data-imin="${i.id}" value="${i.minimo}"></td></tr>`).join('')}</tbody></table>`;
+      <td class="r"><input class="in" type="number" inputmode="decimal" min="0" step="any" data-imin="${i.id}" value="${i.minimo}"></td>
+      <td class="r"><label class="check" style="justify-content:flex-end"><input type="checkbox" data-ipack="${i.id}" ${i.es_packaging ? 'checked' : ''} aria-label="${esc(i.nombre)} es packaging"></label></td></tr>`).join('')}</tbody></table>`;
 }
 const abiertos = () => $$('details[data-p][open]').map((d) => d.dataset.p);
 async function guardarYRefrescar(promesa, que) {
@@ -420,6 +434,7 @@ $('#stockBody').addEventListener('change', (e) => {
   else if (t.dataset.activo) guardarYRefrescar(sb.from('productos').update({ activo: t.checked }).eq('id', +t.dataset.activo), 'cambiar el producto');
   else if (t.dataset.rcant && val > 0) guardarYRefrescar(sb.from('receta').update({ cantidad: val }).eq('id', +t.dataset.rcant), 'cambiar la receta');
   else if (t.dataset.icosto && val >= 0) guardarYRefrescar(sb.from('insumos').update({ costo: val }).eq('id', +t.dataset.icosto), 'cambiar el costo');
+  else if (t.dataset.ipack) guardarYRefrescar(sb.from('insumos').update({ es_packaging: t.checked }).eq('id', +t.dataset.ipack), 'cambiar el insumo');
   else if (t.dataset.imin && val >= 0) guardarYRefrescar(sb.from('insumos').update({ minimo: val }).eq('id', +t.dataset.imin), 'cambiar el mínimo');
 });
 function nuevoProducto() {
