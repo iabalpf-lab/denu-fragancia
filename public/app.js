@@ -44,8 +44,9 @@ function confirmar(titulo, texto, boton, accion) {
 const S = {
   prods: [], ins: [], receta: [],
   tab: leer('tab', 'vender'),
-  cart: {}, cat: 'Todas', q: '',
-  venta: { cliente: '', fecha: hoy(), canal: leer('canal', 'Instagram'), pago: leer('pago', 'Efectivo'), pagado: true, entregado: true, notas: '' },
+  cart: (() => { const c = leer('carrito', {}); return c && typeof c === 'object' ? Object.fromEntries(Object.entries(c).filter(([, q]) => Number.isInteger(q) && q > 0)) : {}; })(),
+  cat: 'Todas', q: '',
+  venta: { cliente: '', notas: '', pagado: true, entregado: true, ...leer('borrador', {}), fecha: hoy(), canal: leer('canal', 'Instagram'), pago: leer('pago', 'Efectivo') },
   mes: { ventas: mesActual(), compras: mesActual(), resumen: mesActual() },
   filtroVentas: 'todas', qVenta: '', modoStock: 'productos', conteo: false,
   ventas: [], compras: [], hoyVentas: [],
@@ -113,7 +114,16 @@ document.addEventListener('click', (e) => {
   const k = b.closest('.mes').dataset.mes; S.mes[k] = mesMover(S.mes[k], +b.dataset.d); pintarMeses(); refrescar();
 });
 
-/* ---------- VENDER ---------- */
+/* ---------- VENDER (carrito) ---------- */
+function guardarCarrito() {
+  guardar('carrito', S.cart);
+  guardar('borrador', { cliente: S.venta.cliente, notas: S.venta.notas, pagado: S.venta.pagado, entregado: S.venta.entregado });
+}
+function cambiarCant(id, d) {
+  const n = (S.cart[id] || 0) + d;
+  if (n <= 0) delete S.cart[id]; else S.cart[id] = n;
+  guardarCarrito(); pintarProductos(); pintarCarrito();
+}
 function disponibles(p) {
   // Cuántas unidades quedan si se descuenta lo que ya está en el carrito
   const rec = S.receta.filter((r) => r.producto_id === p.id);
@@ -123,6 +133,10 @@ function disponibles(p) {
   return Math.min(...rec.map((r) => { const i = insumo(r.insumo_id); return Math.floor(Math.max(0, (i?.stock || 0) - (usado[r.insumo_id] || 0)) / r.cantidad); }));
 }
 function pintarVender() {
+  // Saca del carrito guardado productos que ya no existen o no se venden
+  let cambio = false;
+  for (const id of Object.keys(S.cart)) if (!prod(+id)?.activo) { delete S.cart[id]; cambio = true; }
+  if (cambio) guardarCarrito();
   const hv = S.hoyVentas, tot = (f) => hv.filter(f).reduce((a, v) => a + v.total, 0);
   $('#hoy').innerHTML = `
     <div><small>Vendido hoy</small><b class="num">${plata(tot(() => true))}</b></div>
@@ -141,32 +155,48 @@ function pintarProductos() {
   $('#prods').innerHTML = lista.length ? lista.map((p) => {
     const d = disponibles(p), n = S.cart[p.id] || 0;
     const disp = d == null ? '' : `<span class="disp ${d === 0 ? 'cero' : d <= 2 ? 'poco' : ''}">${d === 0 ? 'Sin stock' : 'Quedan ' + d}</span>`;
-    return `<button class="prod" data-add="${p.id}"><span class="cat">${esc(p.categoria)}</span><span class="nom">${esc(p.nombre)}</span>
-      <span class="pie"><span class="pre num">${plata(p.precio)}</span>${disp}</span>${n ? `<span class="enc">${n}</span>` : ''}</button>`;
+    return `<div class="prod${n ? ' en' : ''}">
+      <button class="prod-add" data-add="${p.id}" aria-label="Agregar ${esc(p.nombre)} al carrito"><span class="cat">${esc(p.categoria)}</span><span class="nom">${esc(p.nombre)}</span>
+      <span class="pie"><span class="pre num">${plata(p.precio)}</span>${disp}</span></button>
+      ${n ? `<div class="paso"><button class="mini" data-menos="${p.id}" aria-label="Quitar uno">−</button><b class="num" aria-label="${n} en el carrito">${n}</b><button class="mini" data-mas="${p.id}" aria-label="Agregar uno">+</button></div>` : ''}
+    </div>`;
   }).join('') : '<p class="vacio">No hay productos con ese nombre.</p>';
 }
+function totalesCarrito() {
+  const ids = Object.keys(S.cart).map(Number).filter((id) => prod(id));
+  return {
+    ids,
+    n: ids.reduce((a, id) => a + S.cart[id], 0),
+    total: ids.reduce((a, id) => a + prod(id).precio * S.cart[id], 0),
+    costo: ids.reduce((a, id) => a + prod(id).costo * S.cart[id], 0),
+  };
+}
 function pintarCarrito() {
-  const v = S.venta, ids = Object.keys(S.cart).map(Number);
-  const total = ids.reduce((a, id) => a + prod(id).precio * S.cart[id], 0);
-  const costo = ids.reduce((a, id) => a + prod(id).costo * S.cart[id], 0);
-  const sinStock = ids.filter((id) => disponibles(prod(id)) === 0 && S.receta.some((r) => r.producto_id === id) && faltante(id));
-  const n = ids.reduce((a, id) => a + S.cart[id], 0);
-  $('#barraVenta').hidden = !n;
-  $('#barraVenta').innerHTML = `<span>${n} ${n === 1 ? 'producto' : 'productos'} · <b class="num">${plata(total)}</b></span><span>Terminar venta ›</span>`;
-  $('#carrito').innerHTML = `
-    <h2>Venta</h2>
-    ${ids.length ? ids.map((id) => { const p = prod(id); return `<div class="linea"><div>${esc(p.nombre)}<br><small class="num">${plata(p.precio)} c/u</small></div>
-      <div class="ctr"><button class="mini" data-menos="${id}" aria-label="Quitar uno">−</button><span>${S.cart[id]}</span><button class="mini" data-mas="${id}" aria-label="Agregar uno">+</button></div></div>`; }).join('')
-      : '<p class="muted">Tocá los productos para sumarlos.</p>'}
-    <div class="total"><span>Total</span><b class="num">${plata(total)}</b></div>
-    ${ids.length ? `<div class="desglose"><span>Costo (reinvertir) <b class="num">${plata(costo)}</b></span><span>Ganancia <b class="num">${plata(total - costo)}</b></span></div>` : ''}
+  const v = S.venta, { ids, n, total, costo } = totalesCarrito();
+  // Barra fija de abajo
+  const bar = $('#barraVenta');
+  bar.hidden = !n;
+  document.body.classList.toggle('con-carrito', !!n);
+  bar.innerHTML = `<span class="bv-info"><b>${n} ${n === 1 ? 'ítem' : 'ítems'}</b><span class="num">${plata(total)}</span></span><button class="btn" data-abrir-hoja>Ver carrito · Cobrar</button>`;
+  // Panel del carrito
+  const sinStock = ids.filter((id) => S.receta.some((r) => r.producto_id === id) && faltante(id));
+  $('#hojaTit').textContent = n ? `Carrito (${n})` : 'Carrito';
+  $('#carrito').innerHTML = ids.length ? `
+    <div class="lineas">${ids.map((id) => { const p = prod(id); return `<div class="linea">
+      <div><b>${esc(p.nombre)}</b><br><small class="num">${plata(p.precio)} c/u · ${plata(p.precio * S.cart[id])}</small><br><button class="borrar" data-quitar="${id}">Quitar</button></div>
+      <div class="ctr"><button class="mini" data-menos="${id}" aria-label="Quitar uno">−</button><span class="num">${S.cart[id]}</span><button class="mini" data-mas="${id}" aria-label="Agregar uno">+</button></div></div>`; }).join('')}</div>
+    <div class="desglose"><span>Costo (reinvertir) <b class="num">${plata(costo)}</b></span><span>Ganancia <b class="num">${plata(total - costo)}</b></span></div>
     ${sinStock.length ? `<div class="aviso">Según el stock cargado no alcanza para: ${sinStock.map((id) => esc(prod(id).nombre)).join(', ')}. Se guarda igual; revisá el conteo.</div>` : ''}
-    <label class="campo" for="vCli">Cliente (opcional)</label><input class="in" id="vCli" value="${esc(v.cliente)}" autocomplete="off" placeholder="Nombre">
     <label class="campo">Canal</label><div class="seg" data-seg="canal">${CANALES.map((c) => `<button class="${v.canal === c ? 'on' : ''}" data-v="${c}">${c}</button>`).join('')}</div>
-    <label class="campo">Pago</label><div class="seg" data-seg="pago">${PAGOS.map((c) => `<button class="${v.pago === c ? 'on' : ''}" data-v="${c}">${c}</button>`).join('')}</div>
+    <label class="campo">Medio de pago</label><div class="seg" data-seg="pago">${PAGOS.map((c) => `<button class="${v.pago === c ? 'on' : ''}" data-v="${c}">${c}</button>`).join('')}</div>
+    <label class="campo" for="vCli">Cliente (opcional)</label><input class="in" id="vCli" value="${esc(v.cliente)}" autocomplete="off" placeholder="Nombre">
+    <label class="campo" for="vNot">Notas (opcional)</label><textarea class="in" id="vNot" rows="2" placeholder="Ej. lo retira el sábado">${esc(v.notas)}</textarea>
     <div class="fila"><label class="check"><input type="checkbox" id="vPag" ${v.pagado ? 'checked' : ''}> Ya pagó</label><label class="check"><input type="checkbox" id="vEnt" ${v.entregado ? 'checked' : ''}> Ya se entregó</label></div>
     <label class="campo" for="vFec">Fecha</label><input class="in" type="date" id="vFec" value="${esc(v.fecha)}">
-    <div style="margin-top:14px" class="fila"><button class="btn lite" id="vVaciar" ${ids.length ? '' : 'disabled'}>Vaciar</button><button class="btn" id="vGuardar" ${ids.length ? '' : 'disabled'}>Guardar venta</button></div>`;
+    <button class="borrar vaciar" id="vVaciar">Vaciar carrito</button>`
+    : '<p class="vacio">El carrito está vacío. Tocá los productos para sumarlos.</p>';
+  $('#carritoPie').innerHTML = `<div class="total"><span>Total</span><b class="num">${plata(total)}</b></div>
+    <button class="btn full" id="vGuardar" ${ids.length ? '' : 'disabled'}>Confirmar venta</button>`;
 }
 function faltante(id) {
   // true si con lo cargado en el carrito se pasa del stock de algún insumo
@@ -174,35 +204,54 @@ function faltante(id) {
   for (const [pid, q] of Object.entries(S.cart)) for (const r of S.receta.filter((x) => x.producto_id === +pid)) usado[r.insumo_id] = (usado[r.insumo_id] || 0) + r.cantidad * q;
   return S.receta.filter((r) => r.producto_id === id).some((r) => usado[r.insumo_id] > (insumo(r.insumo_id)?.stock || 0));
 }
-$('#barraVenta').addEventListener('click', () => $('#carrito').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+function abrirHoja() {
+  const h = $('#hoja'); h.hidden = false; document.body.classList.add('hoja-on');
+  requestAnimationFrame(() => h.classList.add('abierta'));
+  setTimeout(() => $('.hoja-panel').focus(), 50);
+}
+function cerrarHoja() {
+  const h = $('#hoja'); if (h.hidden) return;
+  h.classList.remove('abierta'); document.body.classList.remove('hoja-on');
+  setTimeout(() => { if (!h.classList.contains('abierta')) h.hidden = true; }, 260);
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarHoja(); });
+$('#barraVenta').addEventListener('click', (e) => { if (e.target.closest('[data-abrir-hoja]')) abrirHoja(); });
 $('#avisoConteo').addEventListener('click', (e) => { if (e.target.closest('button')) { S.modoStock = 'insumos'; $$('#stockModo button').forEach((x) => x.classList.toggle('on', x.dataset.m === 'insumos')); irA('stock'); } });
 $('#cats').addEventListener('click', (e) => { const b = e.target.closest('[data-cat]'); if (!b) return; S.cat = b.dataset.cat; $$('#cats button').forEach((x) => x.classList.toggle('on', x === b)); pintarProductos(); });
 $('#buscarProd').addEventListener('input', (e) => { S.q = e.target.value; pintarProductos(); });
-$('#prods').addEventListener('click', (e) => { const b = e.target.closest('[data-add]'); if (!b) return; const id = +b.dataset.add; S.cart[id] = (S.cart[id] || 0) + 1; pintarProductos(); pintarCarrito(); });
-$('#carrito').addEventListener('click', async (e) => {
-  const t = e.target;
-  if (t.dataset.mas) { S.cart[+t.dataset.mas]++; }
-  else if (t.dataset.menos) { const id = +t.dataset.menos; if (--S.cart[id] <= 0) delete S.cart[id]; }
-  else if (t.closest('[data-seg]') && t.dataset.v) { const k = t.closest('[data-seg]').dataset.seg; S.venta[k] = t.dataset.v; guardar(k, t.dataset.v); }
-  else if (t.id === 'vVaciar') { S.cart = {}; }
-  else if (t.id === 'vGuardar') { return guardarVenta(t); }
-  else return;
-  pintarProductos(); pintarCarrito();
+$('#prods').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.add) cambiarCant(+b.dataset.add, 1);
+  else if (b.dataset.mas) cambiarCant(+b.dataset.mas, 1);
+  else if (b.dataset.menos) cambiarCant(+b.dataset.menos, -1);
 });
-$('#carrito').addEventListener('input', (e) => {
+$('#hoja').addEventListener('click', async (e) => {
+  if (e.target.closest('[data-cerrar-hoja]')) return cerrarHoja();
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.mas) return cambiarCant(+t.dataset.mas, 1);
+  if (t.dataset.menos) return cambiarCant(+t.dataset.menos, -1);
+  if (t.dataset.quitar) return cambiarCant(+t.dataset.quitar, -S.cart[+t.dataset.quitar]);
+  if (t.closest('[data-seg]') && t.dataset.v) { const k = t.closest('[data-seg]').dataset.seg; S.venta[k] = t.dataset.v; guardar(k, t.dataset.v); return pintarCarrito(); }
+  if (t.id === 'vVaciar') { S.cart = {}; guardarCarrito(); pintarProductos(); return pintarCarrito(); }
+  if (t.id === 'vGuardar') return guardarVenta(t);
+});
+$('#hoja').addEventListener('input', (e) => {
   const t = e.target;
   if (t.id === 'vCli') S.venta.cliente = t.value;
+  if (t.id === 'vNot') S.venta.notas = t.value;
   if (t.id === 'vFec') S.venta.fecha = t.value || hoy();
   if (t.id === 'vPag') S.venta.pagado = t.checked;
   if (t.id === 'vEnt') S.venta.entregado = t.checked;
+  guardarCarrito();
 });
 async function guardarVenta(btn) {
   btn.disabled = true; btn.textContent = 'Guardando…';
   const v = S.venta;
-  const items = Object.entries(S.cart).map(([id, q]) => ({ producto_id: +id, cantidad: q, precio_unit: prod(+id).precio }));
+  const items = totalesCarrito().ids.map((id) => ({ producto_id: id, cantidad: S.cart[id], precio_unit: prod(id).precio }));
   const { error } = await sb.rpc('registrar_venta', { v: { ...v, items } });
-  if (error) { btn.disabled = false; btn.textContent = 'Guardar venta'; return fallo(error, 'guardar la venta'); }
-  S.cart = {}; S.venta = { ...v, cliente: '', pagado: true, entregado: true, fecha: hoy() };
+  if (error) { btn.disabled = false; btn.textContent = 'Confirmar venta'; return fallo(error, 'guardar la venta'); }
+  S.cart = {}; S.venta = { ...v, cliente: '', notas: '', pagado: true, entregado: true, fecha: hoy() };
+  guardarCarrito(); cerrarHoja();
   toast('Venta guardada');
   refrescar();
 }

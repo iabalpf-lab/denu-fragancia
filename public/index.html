@@ -32,14 +32,9 @@
   <section id="v-vender" class="view on">
     <div class="aviso conteo" id="avisoConteo" hidden>Todavía no está cargado el stock real: por eso todo figura "Sin stock". <button class="btn sec">Hacer el conteo</button></div>
     <div class="hoy" id="hoy"></div>
-    <div class="vender">
-      <div>
-        <input class="buscar" id="buscarProd" type="search" placeholder="Buscar producto o aroma…">
-        <div class="chips" id="cats"></div>
-        <div class="grid" id="prods"><p class="vacio">Cargando…</p></div>
-      </div>
-      <aside class="carrito" id="carrito"></aside>
-    </div>
+    <input class="buscar" id="buscarProd" type="search" placeholder="Buscar producto o aroma…">
+    <div class="chips" id="cats"></div>
+    <div class="grid" id="prods"><p class="vacio">Cargando…</p></div>
   </section>
 
   <section id="v-ventas" class="view">
@@ -78,7 +73,15 @@
   </section>
 </main>
 
-<button class="barraventa" id="barraVenta" hidden></button>
+<div class="barraventa" id="barraVenta" hidden></div>
+<div class="hoja" id="hoja" hidden>
+  <div class="hoja-fondo" data-cerrar-hoja></div>
+  <div class="hoja-panel" role="dialog" aria-modal="true" aria-labelledby="hojaTit" tabindex="-1">
+    <div class="hoja-cab"><span class="asa" aria-hidden="true"></span><h2 id="hojaTit">Carrito</h2><button class="mini" data-cerrar-hoja aria-label="Cerrar carrito">✕</button></div>
+    <div class="hoja-cuerpo" id="carrito"></div>
+    <div class="hoja-pie" id="carritoPie"></div>
+  </div>
+</div>
 <div class="modal" id="modal" hidden><div class="caja" id="modalCaja"></div></div>
 <div class="toast" id="toast" hidden></div>
 <div class="offline" id="offline" hidden>Sin conexión: lo que cargues no se va a guardar hasta que vuelva internet.</div>
