@@ -96,7 +96,10 @@ async function refrescar() {
     if (S.tab === 'compras') { await cargarCompras(); pintarCompras(); }
     if (S.tab === 'resumen') await pintarResumen();
   } catch (e) { fallo(e, 'cargar los datos'); }
+  ocultarSplash();
 }
+function ocultarSplash() { const s = $('#splash'); if (!s || s.classList.contains('fuera')) return; s.classList.add('fuera'); setTimeout(() => s.remove(), 450); }
+setTimeout(ocultarSplash, 8000);
 const sumarDia = (f) => { const [y, m, d] = f.split('-').map(Number); const x = new Date(y, m - 1, d + 1); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`; };
 
 function pintarMeses() {
@@ -407,7 +410,7 @@ function pintarCompras() {
   $('#listaCompras').innerHTML = S.compras.length ? S.compras.map((c) => `<div class="compra"><div><b>${esc(c.descripcion)}</b><br>
       <span class="muted" style="font-size:14px">${esc(diaNombre(c.fecha))}${c.pagado_por ? ' · pagó ' + esc(c.pagado_por) : ''}</span>
       ${c.movimientos.length ? `<br><span class="muted" style="font-size:14px">Sumó al stock: ${c.movimientos.map((m) => `${cant(m.cantidad, insumo(m.insumo_id)?.unidad)} ${esc(insumo(m.insumo_id)?.nombre || '')}`).join(' · ')}</span>` : ''}</div>
-      <div style="text-align:right"><b class="num" style="font-size:18px">${plata(c.monto)}</b><br><button class="borrar" style="background:none;border:0;color:var(--muted);text-decoration:underline;min-height:34px" data-cdel="${c.id}">Borrar</button></div></div>`).join('')
+      <div style="text-align:right"><b class="num" style="font-size:18px">${plata(c.monto)}</b><br><button class="borrar" data-cdel="${c.id}">Borrar</button></div></div>`).join('')
     : '<p class="vacio">No hay compras cargadas en este mes.</p>';
 }
 function pintarFormCompra() {
@@ -493,8 +496,8 @@ async function pintarResumen() {
       <div class="kpi costo"><small>Costo a reinvertir</small><b class="num">${plata(costo)}</b><p>de lo cobrado</p></div>
       <div class="kpi gan"><small>Ganancia</small><b class="num">${plata(gan)}</b><p>${cobrado ? Math.round((gan / cobrado) * 100) : 0}% de lo cobrado</p></div>
     </div>
-    <div class="split" aria-hidden="true"><span style="width:${cobrado ? (costo / cobrado) * 100 : 0}%;background:var(--mauve)"></span><span style="flex:1;background:var(--plum)"></span></div>
-    <div class="leyenda"><span><i style="background:var(--mauve)"></i>Costo: lo que hay que apartar para volver a comprar</span><span><i style="background:var(--plum)"></i>Ganancia</span></div>
+    <div class="split" aria-hidden="true"><span class="s-costo" style="width:${cobrado ? (costo / cobrado) * 100 : 0}%"></span><span class="s-gan" style="flex:1"></span></div>
+    <div class="leyenda"><span><i class="s-costo"></i>Costo: lo que hay que apartar para volver a comprar</span><span><i class="s-gan"></i>Ganancia</span></div>
     <div class="cols">
       <div><h2>Por canal</h2>${barras(sum('canal'), plata)}<h2>Por medio de pago</h2>${barras(sum('pago'), plata)}</div>
       <div><h2>Más vendidos (unidades)</h2>${barras(topL, (n) => nf.format(n))}</div>
@@ -504,7 +507,7 @@ async function pintarResumen() {
       <div class="kpi"><small>Compras del mes</small><b class="num">${plata(compras)}</b><p>lo que se gastó en insumos</p></div>
       <div class="kpi"><small>Falta cobrar (todas las fechas)</small><b class="num">${plata(pendTot)}</b><p>${pend.data.length} ventas sin pagar</p></div>
     </div>
-    ${vs.some((v) => v.historica) ? '<p class="muted" style="font-size:14px;margin-top:16px">Las ventas pasadas del Excel no tienen canal ni medio de pago (aparecen como "Sin dato") y su costo se calculó con los costos actuales.</p>' : ''}`
+    ${vs.some((v) => v.historica) ? '<p class="nota">Las ventas pasadas del Excel no tienen canal ni medio de pago (aparecen como "Sin dato") y su costo se calculó con los costos actuales.</p>' : ''}`
     : '<p class="vacio">No hay ventas en este mes.</p>';
 }
 
