@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Denu Fragancias</title>
+<meta name="theme-color" content="#4a2340">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Denu">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Italiana&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">Denu</span><span class="sub">Fragancias</span></div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="vender" class="on"><svg viewBox="0 0 24 24"><path d="M4 7h16l-1.5 12h-13z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg><span>Vender</span></button>
+    <button data-tab="ventas"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg><span>Ventas</span></button>
+    <button data-tab="stock"><svg viewBox="0 0 24 24"><path d="M3 8l9-5 9 5-9 5z"/><path d="M3 8v8l9 5 9-5V8"/></svg><span>Stock</span></button>
+    <button data-tab="compras"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg><span>Compras</span></button>
+    <button data-tab="resumen"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span>Resumen</span></button>
+  </nav>
+</header>
+
+<main>
+  <section id="v-vender" class="view on">
+    <div class="aviso conteo" id="avisoConteo" hidden>Todavía no está cargado el stock real: por eso todo figura "Sin stock". <button class="btn sec">Hacer el conteo</button></div>
+    <div class="hoy" id="hoy"></div>
+    <div class="vender">
+      <div>
+        <input class="buscar" id="buscarProd" type="search" placeholder="Buscar producto o aroma…">
+        <div class="chips" id="cats"></div>
+        <div class="grid" id="prods"><p class="vacio">Cargando…</p></div>
+      </div>
+      <aside class="carrito" id="carrito"></aside>
+    </div>
+  </section>
+
+  <section id="v-ventas" class="view">
+    <div class="barra">
+      <div class="mes" data-mes="ventas"></div>
+      <input class="buscar" id="buscarVenta" type="search" placeholder="Buscar cliente…">
+      <div class="chips" id="filtroVentas">
+        <button data-f="todas" class="on">Todas</button>
+        <button data-f="cobrar">Falta cobrar</button>
+        <button data-f="entregar">Falta entregar</button>
+      </div>
+    </div>
+    <div id="listaVentas"></div>
+  </section>
+
+  <section id="v-stock" class="view">
+    <div class="barra">
+      <div class="chips" id="stockModo">
+        <button data-m="productos" class="on">Para vender</button>
+        <button data-m="insumos">Insumos</button>
+        <button data-m="catalogo">Precios y recetas</button>
+      </div>
+    </div>
+    <div id="stockBody"></div>
+  </section>
+
+  <section id="v-compras" class="view">
+    <div id="compraForm"></div>
+    <div class="barra"><div class="mes" data-mes="compras"></div></div>
+    <div id="listaCompras"></div>
+  </section>
+
+  <section id="v-resumen" class="view">
+    <div class="barra"><div class="mes" data-mes="resumen"></div></div>
+    <div id="resumenBody"></div>
+  </section>
+</main>
+
+<button class="barraventa" id="barraVenta" hidden></button>
+<div class="modal" id="modal" hidden><div class="caja" id="modalCaja"></div></div>
+<div class="toast" id="toast" hidden></div>
+<div class="offline" id="offline" hidden>Sin conexión: lo que cargues no se va a guardar hasta que vuelva internet.</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

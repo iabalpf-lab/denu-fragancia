@@ -1,0 +1,9 @@
+{
+  // Publica la carpeta public/ como sitio estático en Cloudflare
+  "name": "denu-fragancia",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "single-page-application"
+  }
+}
