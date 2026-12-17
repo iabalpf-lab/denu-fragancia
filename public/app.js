@@ -116,6 +116,19 @@ document.addEventListener('click', (e) => {
   const k = b.closest('.mes').dataset.mes; S.mes[k] = mesMover(S.mes[k], +b.dataset.d); pintarMeses(); refrescar();
 });
 
+/* ---------- Fotos de producto ---------- */
+// Las fotos viven en public/fotos/; productos.foto guarda el nombre del archivo.
+const fotoUrl = (f) => (f ? 'fotos/' + encodeURIComponent(f) : '');
+const fotoHtml = (p, clase = 'foto') => p.foto
+  ? `<span class="${clase}"><img src="${fotoUrl(p.foto)}" alt="" loading="lazy" decoding="async" width="640" height="800"></span>`
+  : `<span class="${clase} sin-foto" aria-hidden="true"><img src="logo-wordmark.png" alt=""></span>`;
+let listaFotos = null;
+async function cargarListaFotos() {
+  if (listaFotos) return listaFotos;
+  try { listaFotos = await (await fetch('fotos/lista.json', { cache: 'no-cache' })).json(); } catch { listaFotos = []; }
+  return listaFotos;
+}
+
 /* ---------- VENDER (carrito) ---------- */
 function guardarCarrito() {
   guardar('carrito', S.cart);
@@ -161,7 +174,7 @@ function pintarProductos() {
     const d = disponibles(p), n = S.cart[p.id] || 0;
     const disp = d == null ? '' : `<span class="disp ${d === 0 ? 'cero' : d <= 2 ? 'poco' : ''}">${d === 0 ? 'Sin stock' : 'Quedan ' + d}</span>`;
     return `<div class="prod${n ? ' en' : ''}">
-      <button class="prod-add" data-add="${p.id}" aria-label="Agregar ${esc(p.nombre)} al carrito"><span class="cat">${esc(p.categoria)}</span><span class="nom">${esc(p.nombre)}</span>
+      <button class="prod-add" data-add="${p.id}" aria-label="Agregar ${esc(p.nombre)} al carrito">${fotoHtml(p)}<span class="cat">${esc(p.categoria)}</span><span class="nom">${esc(p.nombre)}</span>
       <span class="pie"><span class="pre num">${plata(p.precio)}</span>${disp}</span></button>
       ${n ? `<div class="paso"><button class="mini" data-menos="${p.id}" aria-label="Quitar uno">−</button><b class="num" aria-label="${n} en el carrito">${n}</b><button class="mini" data-mas="${p.id}" aria-label="Agregar uno">+</button></div>` : ''}
     </div>`;
@@ -188,7 +201,7 @@ function pintarCarrito() {
   $('#hojaTit').textContent = n ? `Carrito (${n})` : 'Carrito';
   $('#carrito').innerHTML = ids.length ? `
     <div class="lineas">${ids.map((id) => { const p = prod(id); return `<div class="linea">
-      <div><b>${esc(p.nombre)}</b><br><small class="num">${plata(p.precio)} c/u · ${plata(p.precio * S.cart[id])}</small><br><button class="borrar" data-quitar="${id}">Quitar</button></div>
+      <div class="lin-info">${fotoHtml(p, 'mini-foto')}<div><b>${esc(p.nombre)}</b><br><small class="num">${plata(p.precio)} c/u · ${plata(p.precio * S.cart[id])}</small><br><button class="borrar" data-quitar="${id}">Quitar</button></div></div>
       <div class="ctr"><button class="mini" data-menos="${id}" aria-label="Quitar uno">−</button><span class="num">${S.cart[id]}</span><button class="mini" data-mas="${id}" aria-label="Agregar uno">+</button></div></div>`; }).join('')}</div>
     <div class="desglose"><span>Costo (reinvertir) <b class="num">${plata(costo)}</b></span><span>Ganancia <b class="num">${plata(total - costo)}</b></span></div>
     ${sinStock.length ? `<div class="aviso">Según el stock cargado no alcanza para: ${sinStock.map((id) => esc(prod(id).nombre)).join(', ')}. Se guarda igual; revisá el conteo.</div>` : ''}
@@ -461,6 +474,7 @@ function editarProducto(p = null, duplicar = false) {
     <label class="campo" for="pNom">Nombre</label><input class="in" id="pNom" value="${esc(p ? (duplicar ? p.nombre + ' (copia)' : p.nombre) : '')}" placeholder="Ej. Difusor 250ml Cher">
     <div class="fila"><div><label class="campo" for="pCat">Categoría</label><input class="in" id="pCat" list="cats" value="${esc(p?.categoria || '')}" placeholder="Ej. Difusores 250ml"><datalist id="cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></div>
     <div><label class="campo" for="pPre">Precio de venta ($)</label><input class="in" id="pPre" type="number" inputmode="decimal" min="0" step="any" value="${p ? p.precio : ''}"></div></div>
+    <div class="foto-campo"><span id="pFotoVer"></span><div><label class="campo" for="pFoto">Foto</label><select class="in" id="pFoto"><option value="">Sin foto</option>${p?.foto ? `<option value="${esc(p.foto)}" selected>${esc(p.foto)}</option>` : ''}</select></div></div>
     <label class="check"><input type="checkbox" id="pAct" ${!p || p.activo ? 'checked' : ''}> Se vende (aparece en Vender)</label>
     <h3>Receta</h3>
     <div id="pRec"></div>
@@ -485,6 +499,13 @@ function editarProducto(p = null, duplicar = false) {
       costo();
     };
     pintar();
+    const verFoto = () => { $('#pFotoVer', c).innerHTML = fotoHtml({ foto: $('#pFoto', c).value }, 'mini-foto grande'); };
+    verFoto(); $('#pFoto', c).onchange = verFoto;
+    cargarListaFotos().then((fs) => {
+      const sel = $('#pFoto', c); if (!sel) return; const actual = sel.value;
+      sel.innerHTML = '<option value="">Sin foto</option>' + [...new Set([...fs, ...(actual ? [actual] : [])])].sort()
+        .map((f) => `<option value="${esc(f)}" ${f === actual ? 'selected' : ''}>${esc(f.replace(/\.[a-z]+$/i, '').replace(/-/g, ' '))}</option>`).join('');
+    });
     $('#pRecMas', c).onclick = () => { filas.push({ insumo_id: '', cantidad: 1 }); pintar(); $$('#pRec select', c).at(-1)?.focus(); };
     c.oninput = (e) => {
       const row = e.target.closest('[data-k]');
@@ -498,7 +519,7 @@ function editarProducto(p = null, duplicar = false) {
       const rec = filas.filter((f) => f.insumo_id && +f.cantidad > 0).map((f) => ({ insumo_id: +f.insumo_id, cantidad: +f.cantidad }));
       if (new Set(rec.map((f) => f.insumo_id)).size !== rec.length) return toast('Hay un insumo repetido en la receta', true);
       if (filas.some((f) => f.insumo_id && !(+f.cantidad > 0))) return toast('Revisá las cantidades de la receta', true);
-      const datos = { nombre, categoria, precio: +$('#pPre', c).value || 0, activo: $('#pAct', c).checked };
+      const datos = { nombre, categoria, precio: +$('#pPre', c).value || 0, activo: $('#pAct', c).checked, foto: $('#pFoto', c).value || null };
       const ok = $('#pOk', c); ok.disabled = true;
       let id = p?.id;
       if (nuevo) {

@@ -249,3 +249,16 @@ details.desact{margin-top:26px}
 .rf-cant input{text-align:right}
 .costo-est{background:var(--rose);border-radius:var(--r);padding:10px 14px;margin-top:14px;font-size:15px}
 @media(max-width:600px){.rf{grid-template-columns:minmax(0,1fr) 44px}.rf select{grid-column:1/-1}.rf .rf-cant{grid-column:1}}
+
+/* Fotos de producto */
+.prod-add .foto{display:block;margin:-12px -12px 8px;aspect-ratio:1;overflow:hidden;border-radius:var(--r) var(--r) 0 0;background:var(--rose)}
+.prod-add .foto img{width:100%;height:100%;object-fit:cover;object-position:center 60%;display:block}
+.sin-foto{display:grid!important;place-items:center}
+.sin-foto img{width:62%!important;height:auto!important;object-fit:contain!important;opacity:.45}
+@media(max-width:600px){.prod-add .foto{margin:-10px -10px 8px}}
+.lin-info{display:flex;gap:10px;align-items:flex-start}
+.mini-foto{flex:none;display:block;width:52px;height:52px;border-radius:var(--r-sm);overflow:hidden;background:var(--rose)}
+.mini-foto img{width:100%;height:100%;object-fit:cover;display:block}
+.mini-foto.grande{width:84px;height:84px}
+.foto-campo{display:flex;gap:12px;align-items:flex-end;margin-top:4px}
+.foto-campo>div{flex:1}
