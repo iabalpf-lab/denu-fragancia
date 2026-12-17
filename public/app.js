@@ -22,6 +22,47 @@ const diaNombre = (f) => { const [y, m, d] = f.split('-').map(Number); return ne
 const guardar = (k, v) => { try { localStorage.setItem('denu.' + k, JSON.stringify(v)); } catch {} };
 const leer = (k, d) => { try { const v = localStorage.getItem('denu.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } };
 
+/* ---------- Números en formato argentino ---------- */
+// Acepta coma o punto decimal: "12,5" y "12.5" → 12.5; "0,75" → 0.75.
+// Punto de miles como se escribe en Argentina: "4.500" → 4500, "1.234,5" → 1234.5.
+// Devuelve el número, null si el campo está vacío, o NaN si no es un número válido.
+function aNumero(txt, { entero = false } = {}) {
+  let t = String(txt ?? '').trim().replace(/[\s$]/g, '');
+  if (!t) return null;
+  if (/^\d{1,3}(\.\d{3})+,\d+$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');      // 1.234,5
+  else if (/^\d+,\d+$/.test(t)) t = t.replace(',', '.');                                    // 12,5
+  else if (/^[1-9]\d{0,2}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');                    // 4.500 (miles)
+  else if (!/^\d+(\.\d+)?$/.test(t)) return NaN;                                           // 12.5 o 12 pasan; el resto no
+  const n = Number(t);
+  if (!Number.isFinite(n) || (entero && !Number.isInteger(n))) return NaN;
+  return n;
+}
+const fmtIn = (n) => (n == null || n === '' || Number.isNaN(+n) ? '' : Number(n).toLocaleString('es-AR', { maximumFractionDigits: 4 }));
+// Valida un campo numérico: lo marca si está mal. Devuelve { ok, n }.
+function campoNum(el) {
+  const n = aNumero(el.value, { entero: el.dataset.entero === '1' });
+  const ok = !Number.isNaN(n);
+  el.classList.toggle('invalido', !ok); el.setAttribute('aria-invalid', ok ? 'false' : 'true');
+  let msg = el.parentElement.querySelector(':scope > .err-num');
+  if (!ok && !msg) { msg = document.createElement('small'); msg.className = 'err-num'; el.after(msg); }
+  if (msg) msg.textContent = ok ? '' : (el.dataset.entero === '1' ? 'Tiene que ser un número entero (ej. 12 o 4.500)' : 'Número no válido (ej. 12,5 · 0,75 · 4.500)');
+  if (ok && msg) msg.remove();
+  return { ok, n };
+}
+// Valida varios campos; si alguno está mal, avisa y devuelve false
+function camposOk(els) {
+  const malos = els.filter((el) => !campoNum(el).ok);
+  if (malos.length) { malos[0].focus(); toast('Revisá el número marcado en rojo', true); return false; }
+  return true;
+}
+const valNum = (el, porDefecto = null) => { const n = aNumero(el.value, { entero: el.dataset.entero === '1' }); return n == null || Number.isNaN(n) ? porDefecto : n; };
+document.addEventListener('input', (e) => { if (e.target.classList?.contains('numin') && e.target.classList.contains('invalido')) campoNum(e.target); });
+document.addEventListener('focusout', (e) => {
+  const el = e.target; if (!el.classList?.contains('numin')) return;
+  const { ok, n } = campoNum(el);
+  if (ok && n != null) el.value = fmtIn(n);   // muestra el número como se va a guardar
+});
+
 let toastT;
 function toast(msg, err = false) {
   const t = $('#toast'); t.textContent = msg; t.className = 'toast' + (err ? ' err' : ''); t.hidden = false;
@@ -359,7 +400,7 @@ function pintarStock() {
   const inactivos = S.ins.filter((i) => !i.activo);
   const tabla = (lista) => `<table class="tabla stack"><thead><tr><th>Insumo</th><th class="r">Stock</th><th class="r">Avisar con</th></tr></thead><tbody>
       ${lista.map((i) => `<tr><td><span class="nom-ins">${esc(i.nombre)}</span>${S.conteo ? '' : ` <button class="link" data-iedit="${i.id}">Editar</button>`}</td>
-        <td class="r num">${S.conteo ? `<input class="in" type="number" inputmode="decimal" min="0" step="any" data-conteo="${i.id}" value="${i.stock}" aria-label="Stock de ${esc(i.nombre)}">` : `<span class="semaf ${nivel(i)}"></span>${cant(i.stock, i.unidad)}`}</td>
+        <td class="r num">${S.conteo ? `<input class="in numin" type="text" inputmode="decimal" autocomplete="off" data-conteo="${i.id}" ${i.unidad === 'u' ? 'data-entero="1"' : ''} value="${fmtIn(i.stock)}" aria-label="Stock de ${esc(i.nombre)}">` : `<span class="semaf ${nivel(i)}"></span>${cant(i.stock, i.unidad)}`}</td>
         <td class="r num muted">${cant(i.minimo, i.unidad)}</td></tr>`).join('')}</tbody></table>`;
   body.innerHTML = `
     ${S.conteo ? `<div class="tarjeta"><b>Conteo de stock.</b> Escribí lo que hay realmente. Lo que no toques queda igual. <span class="muted">Líquidos en ml.</span></div>`
@@ -376,7 +417,8 @@ $('#stockBody').addEventListener('click', async (e) => {
   if (t.id === 'cEmpezar') { S.conteo = true; pintarStock(); }
   else if (t.id === 'cCancel') { S.conteo = false; pintarStock(); }
   else if (t.id === 'cGuardar') {
-    const items = $$('[data-conteo]').map((x) => ({ insumo_id: +x.dataset.conteo, stock: x.value === '' ? null : +x.value }))
+    if (!camposOk($$('[data-conteo]'))) return;
+    const items = $$('[data-conteo]').map((x) => ({ insumo_id: +x.dataset.conteo, stock: valNum(x) }))
       .filter((x) => x.stock != null && x.stock !== insumo(x.insumo_id).stock);
     if (!items.length) { S.conteo = false; return pintarStock(); }
     t.disabled = true;
@@ -395,23 +437,25 @@ function editarInsumo(i = null) {
     <label class="campo" for="nNom">Nombre</label><input class="in" id="nNom" value="${esc(i?.nombre || '')}" placeholder="Ej. Envase difusor 250ml">
     <label class="campo" for="nGru">Grupo</label><input class="in" id="nGru" list="grupos" value="${esc(i?.grupo || '')}" placeholder="Ej. Envases"><datalist id="grupos">${grupos.map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
     <label class="campo" for="nUni">Se cuenta en</label><select class="in" id="nUni"><option value="u" ${i?.unidad === 'ml' ? '' : 'selected'}>Unidades</option><option value="ml" ${i?.unidad === 'ml' ? 'selected' : ''}>Mililitros (ml)</option></select>
-    <div class="fila"><div><label class="campo" for="nCos">Costo por unidad o ml ($)</label><input class="in" id="nCos" type="number" inputmode="decimal" step="any" min="0" value="${i ? i.costo : ''}"></div>
-    <div><label class="campo" for="nMin">Avisar cuando queden</label><input class="in" id="nMin" type="number" inputmode="decimal" step="any" min="0" value="${i ? i.minimo : 0}"></div></div>
-    ${nuevo ? `<label class="campo" for="nStock">Stock inicial (opcional)</label><input class="in" id="nStock" type="number" inputmode="decimal" step="any" min="0" placeholder="Lo que hay hoy; se guarda como conteo">` : `<p class="muted" style="font-size:14px;margin:10px 0 0">Stock actual: <b>${cant(i.stock, i.unidad)}</b>. Para corregirlo usá "Hacer conteo".</p>`}
+    <div class="fila"><div><label class="campo" for="nCos">Costo por unidad o ml ($)</label><input class="in numin" id="nCos" type="text" inputmode="decimal" autocomplete="off" value="${i ? fmtIn(i.costo) : ''}"></div>
+    <div><label class="campo" for="nMin">Avisar cuando queden</label><input class="in numin" id="nMin" type="text" inputmode="decimal" autocomplete="off" value="${fmtIn(i ? i.minimo : 0)}"></div></div>
+    ${nuevo ? `<label class="campo" for="nStock">Stock inicial (opcional)</label><input class="in numin" id="nStock" type="text" inputmode="decimal" autocomplete="off" placeholder="Lo que hay hoy; se guarda como conteo">` : `<p class="muted" style="font-size:14px;margin:10px 0 0">Stock actual: <b>${cant(i.stock, i.unidad)}</b>. Para corregirlo usá "Hacer conteo".</p>`}
     <label class="check"><input type="checkbox" id="nPack" ${i?.es_packaging ? 'checked' : ''}> Es packaging (no limita la venta)</label>
     <label class="check"><input type="checkbox" id="nAct" ${!i || i.activo ? 'checked' : ''}> Activo</label>
     ${usos.length ? `<p class="muted" style="font-size:14px">Lo usan: ${usos.map(esc).join(', ')}. Si lo desactivás, esas recetas lo siguen usando hasta que lo cambies.</p>` : ''}
     <div class="fila"><button class="btn lite" data-cerrar>Cancelar</button><button class="btn" id="nOk">${nuevo ? 'Crear insumo' : 'Guardar'}</button></div>`, (c, cerrar) => {
     $('#nOk', c).onclick = async () => {
       const nombre = $('#nNom', c).value.trim(); if (!nombre) return toast('Poné un nombre', true);
-      const datos = { nombre, grupo: $('#nGru', c).value.trim() || 'Otros', unidad: $('#nUni', c).value, costo: +$('#nCos', c).value || 0,
-        minimo: +$('#nMin', c).value || 0, es_packaging: $('#nPack', c).checked, activo: $('#nAct', c).checked };
+      if ($('#nStock', c)) $('#nStock', c).dataset.entero = $('#nUni', c).value === 'u' ? '1' : '';
+      if (!camposOk($$('.numin', c))) return;
+      const datos = { nombre, grupo: $('#nGru', c).value.trim() || 'Otros', unidad: $('#nUni', c).value, costo: valNum($('#nCos', c), 0),
+        minimo: valNum($('#nMin', c), 0), es_packaging: $('#nPack', c).checked, activo: $('#nAct', c).checked };
       $('#nOk', c).disabled = true;
       if (nuevo) {
         const { data, error } = await sb.from('insumos').insert({ ...datos, orden: 1000 }).select().single();
         if (error) { $('#nOk', c).disabled = false; return fallo(error, 'crear el insumo (¿ya existe ese nombre?)'); }
-        const st = $('#nStock', c).value;
-        if (st !== '' && +st > 0) { const r = await sb.rpc('registrar_conteo', { items: [{ insumo_id: data.id, stock: +st, nota: 'Stock inicial' }] }); if (r.error) fallo(r.error, 'guardar el stock inicial'); }
+        const st = valNum($('#nStock', c));
+        if (st > 0) { const r = await sb.rpc('registrar_conteo', { items: [{ insumo_id: data.id, stock: st, nota: 'Stock inicial' }] }); if (r.error) fallo(r.error, 'guardar el stock inicial'); }
       } else {
         const { error } = await sb.from('insumos').update(datos).eq('id', i.id);
         if (error) { $('#nOk', c).disabled = false; return fallo(error, 'guardar el insumo (¿ya existe ese nombre?)'); }
@@ -439,8 +483,8 @@ function pintarCatalogo(body) {
     <h2>Costo de los insumos</h2>
     <p class="muted">El costo se actualiza solo cuando cargás una compra con importe; lo podés corregir acá. Para cambiar nombre, grupo, unidad o desactivar un insumo, usá "Editar" en Stock › Insumos.</p>
     <table class="tabla stack"><thead><tr><th>Insumo</th><th class="r">Costo ($ por u o ml)</th><th class="r">Avisar con</th><th class="r">Packaging</th></tr></thead><tbody>
-    ${S.ins.filter((i) => i.activo).map((i) => `<tr><td>${esc(i.nombre)}</td><td class="r"><input class="in" type="number" inputmode="decimal" min="0" step="any" data-icosto="${i.id}" value="${i.costo}"></td>
-      <td class="r"><input class="in" type="number" inputmode="decimal" min="0" step="any" data-imin="${i.id}" value="${i.minimo}"></td>
+    ${S.ins.filter((i) => i.activo).map((i) => `<tr><td>${esc(i.nombre)}</td><td class="r"><input class="in numin" type="text" inputmode="decimal" autocomplete="off" data-icosto="${i.id}" value="${fmtIn(i.costo)}"></td>
+      <td class="r"><input class="in numin" type="text" inputmode="decimal" autocomplete="off" data-imin="${i.id}" value="${fmtIn(i.minimo)}"></td>
       <td class="r"><label class="check" style="justify-content:flex-end"><input type="checkbox" data-ipack="${i.id}" ${i.es_packaging ? 'checked' : ''} aria-label="${esc(i.nombre)} es packaging"></label></td></tr>`).join('')}</tbody></table>`;
 }
 const abiertos = () => $$('details[data-p][open]').map((d) => d.dataset.p);
@@ -458,7 +502,9 @@ async function catalogoClick(e) {
   if (t.dataset.pdup) return editarProducto(prod(+t.dataset.pdup), true);
 }
 $('#stockBody').addEventListener('change', (e) => {
-  const t = e.target, val = +t.value;
+  const t = e.target;
+  let val = null;
+  if (t.classList.contains('numin')) { const r = campoNum(t); if (!r.ok || r.n == null) return; val = r.n; }
   if (t.dataset.icosto && val >= 0) guardarYRefrescar(sb.from('insumos').update({ costo: val }).eq('id', +t.dataset.icosto), 'cambiar el costo');
   else if (t.dataset.ipack) guardarYRefrescar(sb.from('insumos').update({ es_packaging: t.checked }).eq('id', +t.dataset.ipack), 'cambiar el insumo');
   else if (t.dataset.imin && val >= 0) guardarYRefrescar(sb.from('insumos').update({ minimo: val }).eq('id', +t.dataset.imin), 'cambiar el mínimo');
@@ -473,7 +519,7 @@ function editarProducto(p = null, duplicar = false) {
     ${duplicar ? `<p class="muted" style="font-size:14px;margin-top:-4px">Copia de "${esc(p.nombre)}". Cambiá el nombre y ajustá la receta (por ejemplo, el envase y la cantidad de líquido).</p>` : ''}
     <label class="campo" for="pNom">Nombre</label><input class="in" id="pNom" value="${esc(p ? (duplicar ? p.nombre + ' (copia)' : p.nombre) : '')}" placeholder="Ej. Difusor 250ml Cher">
     <div class="fila"><div><label class="campo" for="pCat">Categoría</label><input class="in" id="pCat" list="cats" value="${esc(p?.categoria || '')}" placeholder="Ej. Difusores 250ml"><datalist id="cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></div>
-    <div><label class="campo" for="pPre">Precio de venta ($)</label><input class="in" id="pPre" type="number" inputmode="decimal" min="0" step="any" value="${p ? p.precio : ''}"></div></div>
+    <div><label class="campo" for="pPre">Precio de venta ($)</label><input class="in numin" id="pPre" type="text" inputmode="decimal" autocomplete="off" value="${p ? fmtIn(p.precio) : ''}"></div></div>
     <div class="foto-campo"><span id="pFotoVer"></span><div><label class="campo" for="pFoto">Foto</label><select class="in" id="pFoto"><option value="">Sin foto</option>${p?.foto ? `<option value="${esc(p.foto)}" selected>${esc(p.foto)}</option>` : ''}</select></div></div>
     <label class="check"><input type="checkbox" id="pAct" ${!p || p.activo ? 'checked' : ''}> Se vende (aparece en Vender)</label>
     <h3>Receta</h3>
@@ -487,13 +533,13 @@ function editarProducto(p = null, duplicar = false) {
       return lista.length ? `<optgroup label="${esc(g)}">${lista.map((i) => `<option value="${i.id}" ${+sel === i.id ? 'selected' : ''}>${esc(i.nombre)}${i.activo ? '' : ' (desactivado)'}</option>`).join('')}</optgroup>` : '';
     }).join('');
     const costo = () => {
-      const tot = filas.reduce((a, f) => a + (+f.cantidad || 0) * (insumo(+f.insumo_id)?.costo || 0), 0), pre = +$('#pPre', c).value || 0;
+      const tot = filas.reduce((a, f) => a + (aNumero(f.cantidad) || 0) * (insumo(+f.insumo_id)?.costo || 0), 0), pre = valNum($('#pPre', c), 0);
       $('#pCosto', c).innerHTML = `Costo según la receta: <b class="num">${plata(tot)}</b>${pre ? ` · ganancia <b class="num">${plata(pre - tot)}</b> (${Math.round(((pre - tot) / pre) * 100)}%)` : ''}`;
     };
     const pintar = () => {
       $('#pRec', c).innerHTML = filas.length ? filas.map((f, k) => { const i = insumo(+f.insumo_id); return `<div class="rf" data-k="${k}">
         <select class="in" data-rf="insumo_id" aria-label="Insumo">${opts(f.insumo_id)}</select>
-        <div class="rf-cant"><input class="in" type="number" inputmode="decimal" min="0" step="any" data-rf="cantidad" value="${esc(f.cantidad)}" aria-label="Cantidad"><span class="muted">${i?.unidad === 'ml' ? 'ml' : 'u'}</span></div>
+        <div class="rf-cant"><input class="in numin" type="text" inputmode="decimal" autocomplete="off" data-rf="cantidad" value="${esc(typeof f.cantidad === 'number' ? fmtIn(f.cantidad) : f.cantidad)}" aria-label="Cantidad"><span class="muted">${i?.unidad === 'ml' ? 'ml' : 'u'}</span></div>
         <button class="mini" data-rfdel="${k}" aria-label="Quitar insumo">✕</button></div>`; }).join('')
         : '<p class="muted">Sin insumos todavía. Sin receta, el producto no descuenta stock ni tiene costo.</p>';
       costo();
@@ -516,10 +562,12 @@ function editarProducto(p = null, duplicar = false) {
     $('#pOk', c).onclick = async () => {
       const nombre = $('#pNom', c).value.trim(), categoria = $('#pCat', c).value.trim();
       if (!nombre || !categoria) return toast('Completá nombre y categoría', true);
-      const rec = filas.filter((f) => f.insumo_id && +f.cantidad > 0).map((f) => ({ insumo_id: +f.insumo_id, cantidad: +f.cantidad }));
+      if (!camposOk($$('.numin', c))) return;
+      const q = (f) => (typeof f.cantidad === 'number' ? f.cantidad : aNumero(f.cantidad));
+      const rec = filas.filter((f) => f.insumo_id && q(f) > 0).map((f) => ({ insumo_id: +f.insumo_id, cantidad: q(f) }));
       if (new Set(rec.map((f) => f.insumo_id)).size !== rec.length) return toast('Hay un insumo repetido en la receta', true);
-      if (filas.some((f) => f.insumo_id && !(+f.cantidad > 0))) return toast('Revisá las cantidades de la receta', true);
-      const datos = { nombre, categoria, precio: +$('#pPre', c).value || 0, activo: $('#pAct', c).checked, foto: $('#pFoto', c).value || null };
+      if (filas.some((f) => f.insumo_id && !(q(f) > 0))) return toast('Revisá las cantidades de la receta: tienen que ser mayores que 0', true);
+      const datos = { nombre, categoria, precio: valNum($('#pPre', c), 0), activo: $('#pAct', c).checked, foto: $('#pFoto', c).value || null };
       const ok = $('#pOk', c); ok.disabled = true;
       let id = p?.id;
       if (nuevo) {
@@ -567,11 +615,11 @@ function pintarFormCompra() {
     <label class="campo" for="cDes">Descripción</label><input class="in" id="cDes" placeholder="Ej. 4 litros de líquido y 32 envases">
     <label class="campo">Qué entra al stock (opcional, para que se sume solo)</label>
     <div id="cLineas">${S.lineasCompra.map((l, k) => `<div class="cl" data-k="${k}"><select class="in" data-cl="insumo_id">${opts(l.insumo_id)}</select>
-      <input class="in" type="number" inputmode="decimal" min="0" step="any" placeholder="${insumo(+l.insumo_id)?.unidad === 'ml' ? 'ml' : 'Cantidad'}" data-cl="cantidad" value="${esc(l.cantidad)}">
-      <input class="in" type="number" inputmode="decimal" min="0" step="any" placeholder="Pagaste $" data-cl="total" value="${esc(l.total)}">
+      <input class="in numin" type="text" inputmode="decimal" autocomplete="off" placeholder="${insumo(+l.insumo_id)?.unidad === 'ml' ? 'ml' : 'Cantidad'}" ${insumo(+l.insumo_id)?.unidad === 'u' ? 'data-entero="1"' : ''} data-cl="cantidad" value="${esc(l.cantidad)}">
+      <input class="in numin" type="text" inputmode="decimal" autocomplete="off" placeholder="Pagaste $" data-cl="total" value="${esc(l.total)}">
       <button class="mini" data-cldel="${k}" aria-label="Quitar línea">✕</button></div>`).join('')}</div>
     <button class="btn lite" id="cMas" style="margin-top:8px">+ Otra línea</button>
-    <label class="campo" for="cMon">Monto total ($)</label><input class="in" type="number" inputmode="decimal" min="0" step="any" id="cMon" placeholder="Se completa con la suma de las líneas">
+    <label class="campo" for="cMon">Monto total ($)</label><input class="in numin" type="text" inputmode="decimal" autocomplete="off" id="cMon" placeholder="Se completa con la suma de las líneas">
     <p class="muted" style="font-size:14px">Si ponés cuánto pagaste en cada línea, se actualiza el costo de ese insumo. El líquido va en ml (4 litros = 4000).</p>
     <button class="btn full" id="cGuardar">Guardar compra</button></div>`;
 }
@@ -579,8 +627,8 @@ $('#compraForm').addEventListener('input', (e) => {
   const t = e.target, row = t.closest('[data-k]');
   if (row && t.dataset.cl) {
     S.lineasCompra[+row.dataset.k][t.dataset.cl] = t.value;
-    if (t.dataset.cl === 'insumo_id') { const cantEl = $('[data-cl="cantidad"]', row); cantEl.placeholder = insumo(+t.value)?.unidad === 'ml' ? 'ml' : 'Cantidad'; }
-    const suma = S.lineasCompra.reduce((a, l) => a + (+l.total || 0), 0);
+    if (t.dataset.cl === 'insumo_id') { const cantEl = $('[data-cl="cantidad"]', row); const u = insumo(+t.value)?.unidad; cantEl.placeholder = u === 'ml' ? 'ml' : 'Cantidad'; cantEl.dataset.entero = u === 'u' ? '1' : ''; }
+    const suma = S.lineasCompra.reduce((a, l) => a + (aNumero(l.total) || 0), 0);
     if (suma) $('#cMon').placeholder = 'Suma de líneas: ' + plata(suma);
   }
   if (t.id === 'cPor') guardar('pagador', t.value);
@@ -590,9 +638,10 @@ $('#compraForm').addEventListener('click', async (e) => {
   if (t.id === 'cMas') { S.lineasCompra.push({ insumo_id: '', cantidad: '', total: '' }); pintarFormCompra(); }
   else if (t.dataset.cldel) { S.lineasCompra.splice(+t.dataset.cldel, 1); pintarFormCompra(); }
   else if (t.id === 'cGuardar') {
-    const items = S.lineasCompra.filter((l) => l.insumo_id && +l.cantidad > 0).map((l) => ({ insumo_id: +l.insumo_id, cantidad: +l.cantidad, total: l.total === '' ? null : +l.total }));
+    if (!camposOk($$('#compraForm .numin'))) return;
+    const items = S.lineasCompra.filter((l) => l.insumo_id && aNumero(l.cantidad) > 0).map((l) => ({ insumo_id: +l.insumo_id, cantidad: aNumero(l.cantidad), total: aNumero(l.total) }));
     const suma = items.reduce((a, l) => a + (l.total || 0), 0);
-    const monto = $('#cMon').value === '' ? suma : +$('#cMon').value;
+    const monto = valNum($('#cMon'), suma);
     let descripcion = $('#cDes').value.trim();
     if (!descripcion) descripcion = items.map((l) => `${cant(l.cantidad, insumo(l.insumo_id).unidad)} ${insumo(l.insumo_id).nombre}`).join(', ');
     if (!descripcion) return toast('Poné una descripción o al menos un insumo', true);

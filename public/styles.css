@@ -262,3 +262,7 @@ details.desact{margin-top:26px}
 .mini-foto.grande{width:84px;height:84px}
 .foto-campo{display:flex;gap:12px;align-items:flex-end;margin-top:4px}
 .foto-campo>div{flex:1}
+
+/* Campos numéricos con error */
+.in.invalido{border:2px solid var(--bad);background:var(--bad-soft)}
+.err-num{display:block;color:var(--bad-ink);font-size:13px;font-weight:600;margin-top:4px;text-align:left}
