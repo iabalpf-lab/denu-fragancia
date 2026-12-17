@@ -29,8 +29,8 @@ function toast(msg, err = false) {
 }
 function fallo(e, que) { console.error(e); toast(`No se pudo ${que}. Revisá la conexión y probá de nuevo.`, true); }
 
-function modal(html, onReady) {
-  const m = $('#modal'); $('#modalCaja').innerHTML = html; m.hidden = false;
+function modal(html, onReady, clase = '') {
+  const m = $('#modal'); $('#modalCaja').className = 'caja ' + clase; $('#modalCaja').innerHTML = html; m.hidden = false;
   const cerrar = () => { m.hidden = true; $('#modalCaja').innerHTML = ''; };
   m.onclick = (e) => { if (e.target === m || e.target.closest('[data-cerrar]')) cerrar(); };
   onReady?.($('#modalCaja'), cerrar);
@@ -343,17 +343,20 @@ function pintarStock() {
   const activos = S.ins.filter((i) => i.activo), prodIns = activos.filter((i) => !i.es_packaging), pack = activos.filter((i) => i.es_packaging);
   const bajos = prodIns.filter((i) => i.stock <= i.minimo);
   const grupos = [...new Set(prodIns.map((i) => i.grupo))];
+  const inactivos = S.ins.filter((i) => !i.activo);
   const tabla = (lista) => `<table class="tabla stack"><thead><tr><th>Insumo</th><th class="r">Stock</th><th class="r">Avisar con</th></tr></thead><tbody>
-      ${lista.map((i) => `<tr><td>${esc(i.nombre)}</td>
+      ${lista.map((i) => `<tr><td><span class="nom-ins">${esc(i.nombre)}</span>${S.conteo ? '' : ` <button class="link" data-iedit="${i.id}">Editar</button>`}</td>
         <td class="r num">${S.conteo ? `<input class="in" type="number" inputmode="decimal" min="0" step="any" data-conteo="${i.id}" value="${i.stock}" aria-label="Stock de ${esc(i.nombre)}">` : `<span class="semaf ${nivel(i)}"></span>${cant(i.stock, i.unidad)}`}</td>
         <td class="r num muted">${cant(i.minimo, i.unidad)}</td></tr>`).join('')}</tbody></table>`;
   body.innerHTML = `
     ${S.conteo ? `<div class="tarjeta"><b>Conteo de stock.</b> Escribí lo que hay realmente. Lo que no toques queda igual. <span class="muted">Líquidos en ml.</span></div>`
       : bajos.length ? `<div class="alertas"><b>Hay que reponer (${bajos.length})</b><ul>${bajos.map((i) => `<li>${esc(i.nombre)}: quedan ${cant(i.stock, i.unidad)}</li>`).join('')}</ul></div>` : ''}
     <div class="fila" style="margin-bottom:6px">${S.conteo ? '<button class="btn lite" id="cCancel">Cancelar</button><button class="btn" id="cGuardar">Guardar conteo</button>'
-      : '<button class="btn" id="cEmpezar">Hacer conteo</button><button class="btn sec" id="iNuevo">Agregar insumo</button>'}</div>
+      : '<button class="btn" id="iNuevo">Nuevo insumo</button><button class="btn sec" id="cEmpezar">Hacer conteo</button>'}</div>
     ${grupos.map((g) => `<h3>${esc(g)}</h3>${tabla(prodIns.filter((i) => i.grupo === g))}`).join('')}
-    ${pack.length ? `<h2 class="sec-pack">Packaging</h2><p class="muted" style="font-size:14px">No limita lo que se puede vender. Se descuenta al vender (puede quedar en negativo) y suma al costo de cada venta.</p>${tabla(pack)}` : ''}`;
+    ${pack.length ? `<h2 class="sec-pack">Packaging</h2><p class="muted" style="font-size:14px">No limita lo que se puede vender. Se descuenta al vender (puede quedar en negativo) y suma al costo de cada venta.</p>${tabla(pack)}` : ''}
+    ${inactivos.length && !S.conteo ? `<details class="tarjeta desact"><summary class="cab"><b>Insumos desactivados (${inactivos.length})</b><span class="muted">no se muestran en stock ni en recetas nuevas</span></summary>
+      ${inactivos.map((i) => `<div class="ri-desact"><span>${esc(i.nombre)} <small class="muted num">· stock ${cant(i.stock, i.unidad)}</small></span><button class="link" data-iedit="${i.id}">Editar / reactivar</button></div>`).join('')}</details>` : ''}`;
 }
 $('#stockBody').addEventListener('click', async (e) => {
   const t = e.target;
@@ -367,24 +370,40 @@ $('#stockBody').addEventListener('click', async (e) => {
     const { error } = await sb.rpc('registrar_conteo', { items });
     if (error) { t.disabled = false; return fallo(error, 'guardar el conteo'); }
     S.conteo = false; toast(`Conteo guardado (${items.length} cambios)`); refrescar();
-  } else if (t.id === 'iNuevo') nuevoInsumo();
+  } else if (t.id === 'iNuevo') editarInsumo();
+  else if (t.dataset.iedit) editarInsumo(insumo(+t.dataset.iedit));
   else catalogoClick(e);
 });
-function nuevoInsumo() {
-  const grupos = [...new Set(S.ins.map((i) => i.grupo))];
-  modal(`<h2>Nuevo insumo</h2>
-    <label class="campo" for="nNom">Nombre</label><input class="in" id="nNom" placeholder="Ej. Líquido Lavanda">
-    <label class="campo" for="nGru">Grupo</label><input class="in" id="nGru" list="grupos" placeholder="Ej. Líquidos"><datalist id="grupos">${grupos.map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
-    <label class="campo" for="nUni">Se cuenta en</label><select class="in" id="nUni"><option value="u">Unidades</option><option value="ml">Mililitros (ml)</option></select>
-    <div class="fila"><div><label class="campo" for="nCos">Costo por unidad o ml ($)</label><input class="in" id="nCos" type="number" inputmode="decimal" step="any" min="0"></div>
-    <div><label class="campo" for="nMin">Avisar cuando queden</label><input class="in" id="nMin" type="number" inputmode="decimal" step="any" min="0" value="0"></div></div>
-    <label class="check"><input type="checkbox" id="nPack"> Es packaging (no limita la venta)</label>
-    <div class="fila"><button class="btn lite" data-cerrar>Cancelar</button><button class="btn" id="nOk">Agregar</button></div>`, (c, cerrar) => {
+function editarInsumo(i = null) {
+  // Alta (i = null) o edición de un insumo. Nunca se borra: se desactiva para no perder historial.
+  const nuevo = !i, grupos = [...new Set(S.ins.map((x) => x.grupo))];
+  const usos = nuevo ? [] : S.receta.filter((r) => r.insumo_id === i.id).map((r) => prod(r.producto_id)?.nombre).filter(Boolean);
+  modal(`<h2>${nuevo ? 'Nuevo insumo' : 'Editar insumo'}</h2>
+    <label class="campo" for="nNom">Nombre</label><input class="in" id="nNom" value="${esc(i?.nombre || '')}" placeholder="Ej. Envase difusor 250ml">
+    <label class="campo" for="nGru">Grupo</label><input class="in" id="nGru" list="grupos" value="${esc(i?.grupo || '')}" placeholder="Ej. Envases"><datalist id="grupos">${grupos.map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
+    <label class="campo" for="nUni">Se cuenta en</label><select class="in" id="nUni"><option value="u" ${i?.unidad === 'ml' ? '' : 'selected'}>Unidades</option><option value="ml" ${i?.unidad === 'ml' ? 'selected' : ''}>Mililitros (ml)</option></select>
+    <div class="fila"><div><label class="campo" for="nCos">Costo por unidad o ml ($)</label><input class="in" id="nCos" type="number" inputmode="decimal" step="any" min="0" value="${i ? i.costo : ''}"></div>
+    <div><label class="campo" for="nMin">Avisar cuando queden</label><input class="in" id="nMin" type="number" inputmode="decimal" step="any" min="0" value="${i ? i.minimo : 0}"></div></div>
+    ${nuevo ? `<label class="campo" for="nStock">Stock inicial (opcional)</label><input class="in" id="nStock" type="number" inputmode="decimal" step="any" min="0" placeholder="Lo que hay hoy; se guarda como conteo">` : `<p class="muted" style="font-size:14px;margin:10px 0 0">Stock actual: <b>${cant(i.stock, i.unidad)}</b>. Para corregirlo usá "Hacer conteo".</p>`}
+    <label class="check"><input type="checkbox" id="nPack" ${i?.es_packaging ? 'checked' : ''}> Es packaging (no limita la venta)</label>
+    <label class="check"><input type="checkbox" id="nAct" ${!i || i.activo ? 'checked' : ''}> Activo</label>
+    ${usos.length ? `<p class="muted" style="font-size:14px">Lo usan: ${usos.map(esc).join(', ')}. Si lo desactivás, esas recetas lo siguen usando hasta que lo cambies.</p>` : ''}
+    <div class="fila"><button class="btn lite" data-cerrar>Cancelar</button><button class="btn" id="nOk">${nuevo ? 'Crear insumo' : 'Guardar'}</button></div>`, (c, cerrar) => {
     $('#nOk', c).onclick = async () => {
       const nombre = $('#nNom', c).value.trim(); if (!nombre) return toast('Poné un nombre', true);
-      const { error } = await sb.from('insumos').insert({ nombre, grupo: $('#nGru', c).value.trim() || 'Otros', unidad: $('#nUni', c).value, costo: +$('#nCos', c).value || 0, minimo: +$('#nMin', c).value || 0, es_packaging: $('#nPack', c).checked, orden: 1000 });
-      if (error) return fallo(error, 'agregar el insumo (¿ya existe ese nombre?)');
-      cerrar(); toast('Insumo agregado'); refrescar();
+      const datos = { nombre, grupo: $('#nGru', c).value.trim() || 'Otros', unidad: $('#nUni', c).value, costo: +$('#nCos', c).value || 0,
+        minimo: +$('#nMin', c).value || 0, es_packaging: $('#nPack', c).checked, activo: $('#nAct', c).checked };
+      $('#nOk', c).disabled = true;
+      if (nuevo) {
+        const { data, error } = await sb.from('insumos').insert({ ...datos, orden: 1000 }).select().single();
+        if (error) { $('#nOk', c).disabled = false; return fallo(error, 'crear el insumo (¿ya existe ese nombre?)'); }
+        const st = $('#nStock', c).value;
+        if (st !== '' && +st > 0) { const r = await sb.rpc('registrar_conteo', { items: [{ insumo_id: data.id, stock: +st, nota: 'Stock inicial' }] }); if (r.error) fallo(r.error, 'guardar el stock inicial'); }
+      } else {
+        const { error } = await sb.from('insumos').update(datos).eq('id', i.id);
+        if (error) { $('#nOk', c).disabled = false; return fallo(error, 'guardar el insumo (¿ya existe ese nombre?)'); }
+      }
+      cerrar(); toast(nuevo ? 'Insumo creado' : 'Insumo guardado'); await cargarCatalogo(); pintarStock();
     };
   });
 }
@@ -392,25 +411,22 @@ function nuevoInsumo() {
 /* Catálogo: precios, recetas y costos de insumos */
 function pintarCatalogo(body) {
   const cats = [...new Set(S.prods.map((p) => p.categoria))];
-  const opts = S.ins.filter((i) => i.activo).map((i) => `<option value="${i.id}">${esc(i.nombre)}</option>`).join('');
   body.innerHTML = `
     <p class="muted">El costo de cada producto sale de su receta: cuánto lleva de cada insumo × lo que cuesta ese insumo. Si cambia el precio de un insumo, se actualizan solos los costos (las ventas ya hechas guardan el costo de ese momento).</p>
-    <div class="fila" style="margin-bottom:10px"><button class="btn" id="pNuevo">Agregar producto</button></div>
+    <div class="fila" style="margin-bottom:10px"><button class="btn" id="pNuevo">Nuevo producto</button></div>
     ${cats.map((c) => `<h3>${esc(c)}</h3>${S.prods.filter((p) => p.categoria === c).map((p) => {
       const m = p.precio ? (p.precio - p.costo) / p.precio : 0;
-      return `<details class="tarjeta" data-p="${p.id}"><summary class="cab"><b>${esc(p.nombre)}${p.activo ? '' : ' <span class="muted">(oculto)</span>'}</b>
+      const rec = S.receta.filter((r) => r.producto_id === p.id);
+      return `<details class="tarjeta" data-p="${p.id}"><summary class="cab"><b>${esc(p.nombre)}${p.activo ? '' : ' <span class="muted">(no se vende)</span>'}</b>
         <span class="precios"><span class="num muted">costo ${plata(p.costo)}</span><span class="num">${plata(p.precio)}</span><span class="margen ${m >= 0.4 ? 'bien' : 'mal'}">margen ${Math.round(m * 100)}%</span></span></summary>
-        <div class="fila" style="margin-top:10px"><div><label class="campo">Precio de venta ($)</label><input class="in" type="number" inputmode="decimal" min="0" step="any" data-precio="${p.id}" value="${p.precio}"></div>
-        <label class="check" style="flex:0 0 auto"><input type="checkbox" data-activo="${p.id}" ${p.activo ? 'checked' : ''}> Se vende</label></div>
-        <div class="receta"><b style="font-size:14px">Lleva:</b>
-        ${S.receta.filter((r) => r.producto_id === p.id).map((r) => { const i = insumo(r.insumo_id); return `<div class="ri"><span>${esc(i?.nombre)} <small class="muted num">(${plata(r.cantidad * (i?.costo || 0))})</small></span>
-          <input class="in" type="number" inputmode="decimal" min="0" step="any" data-rcant="${r.id}" value="${r.cantidad}" aria-label="Cantidad"><button class="mini" data-rdel="${r.id}" aria-label="Quitar">✕</button></div>`; }).join('') || '<p class="muted">Sin receta: no descuenta stock ni tiene costo.</p>'}
-        <div class="ri"><select class="in" data-rnuevo="${p.id}"><option value="">+ Agregar insumo…</option>${opts}</select><input class="in" type="number" inputmode="decimal" min="0" step="any" data-rnc="${p.id}" placeholder="Cant." aria-label="Cantidad"><button class="mini" data-radd="${p.id}" aria-label="Agregar">✓</button></div></div>
+        <div class="receta"><b style="font-size:14px">Receta:</b>
+        ${rec.map((r) => { const i = insumo(r.insumo_id); return `<div class="ri-ver"><span>${esc(i?.nombre || '¿?')}${i && !i.activo ? ' <small class="muted">(desactivado)</small>' : ''}</span><span class="num muted">${cant(r.cantidad, i?.unidad)} · ${plata(r.cantidad * (i?.costo || 0))}</span></div>`; }).join('') || '<p class="muted">Sin receta: no descuenta stock ni tiene costo.</p>'}</div>
+        <div class="fila" style="margin-top:12px"><button class="btn sec" data-pdup="${p.id}">Duplicar producto</button><button class="btn" data-pedit="${p.id}">Editar</button></div>
       </details>`; }).join('')}`).join('')}
     <h2>Costo de los insumos</h2>
-    <p class="muted">El costo se actualiza solo cuando cargás una compra con importe; lo podés corregir acá. Marcá "Packaging" en los insumos que no tienen que limitar lo que se puede vender.</p>
+    <p class="muted">El costo se actualiza solo cuando cargás una compra con importe; lo podés corregir acá. Para cambiar nombre, grupo, unidad o desactivar un insumo, usá "Editar" en Stock › Insumos.</p>
     <table class="tabla stack"><thead><tr><th>Insumo</th><th class="r">Costo ($ por u o ml)</th><th class="r">Avisar con</th><th class="r">Packaging</th></tr></thead><tbody>
-    ${S.ins.map((i) => `<tr><td>${esc(i.nombre)}</td><td class="r"><input class="in" type="number" inputmode="decimal" min="0" step="any" data-icosto="${i.id}" value="${i.costo}"></td>
+    ${S.ins.filter((i) => i.activo).map((i) => `<tr><td>${esc(i.nombre)}</td><td class="r"><input class="in" type="number" inputmode="decimal" min="0" step="any" data-icosto="${i.id}" value="${i.costo}"></td>
       <td class="r"><input class="in" type="number" inputmode="decimal" min="0" step="any" data-imin="${i.id}" value="${i.minimo}"></td>
       <td class="r"><label class="check" style="justify-content:flex-end"><input type="checkbox" data-ipack="${i.id}" ${i.es_packaging ? 'checked' : ''} aria-label="${esc(i.nombre)} es packaging"></label></td></tr>`).join('')}</tbody></table>`;
 }
@@ -424,47 +440,86 @@ async function guardarYRefrescar(promesa, que) {
 }
 async function catalogoClick(e) {
   const t = e.target.closest('button'); if (!t) return;
-  if (t.id === 'pNuevo') return nuevoProducto();
-  if (t.dataset.rdel) return guardarYRefrescar(sb.from('receta').delete().eq('id', +t.dataset.rdel), 'quitar el insumo');
-  if (t.dataset.radd) {
-    const pid = +t.dataset.radd, iid = +$(`[data-rnuevo="${pid}"]`).value, q = +$(`[data-rnc="${pid}"]`).value;
-    if (!iid || !(q > 0)) return toast('Elegí el insumo y la cantidad', true);
-    return guardarYRefrescar(sb.from('receta').upsert({ producto_id: pid, insumo_id: iid, cantidad: q }, { onConflict: 'producto_id,insumo_id' }), 'agregar el insumo');
-  }
+  if (t.id === 'pNuevo') return editarProducto();
+  if (t.dataset.pedit) return editarProducto(prod(+t.dataset.pedit));
+  if (t.dataset.pdup) return editarProducto(prod(+t.dataset.pdup), true);
 }
 $('#stockBody').addEventListener('change', (e) => {
   const t = e.target, val = +t.value;
-  if (t.dataset.precio && val >= 0) guardarYRefrescar(sb.from('productos').update({ precio: val }).eq('id', +t.dataset.precio), 'cambiar el precio');
-  else if (t.dataset.activo) guardarYRefrescar(sb.from('productos').update({ activo: t.checked }).eq('id', +t.dataset.activo), 'cambiar el producto');
-  else if (t.dataset.rcant && val > 0) guardarYRefrescar(sb.from('receta').update({ cantidad: val }).eq('id', +t.dataset.rcant), 'cambiar la receta');
-  else if (t.dataset.icosto && val >= 0) guardarYRefrescar(sb.from('insumos').update({ costo: val }).eq('id', +t.dataset.icosto), 'cambiar el costo');
+  if (t.dataset.icosto && val >= 0) guardarYRefrescar(sb.from('insumos').update({ costo: val }).eq('id', +t.dataset.icosto), 'cambiar el costo');
   else if (t.dataset.ipack) guardarYRefrescar(sb.from('insumos').update({ es_packaging: t.checked }).eq('id', +t.dataset.ipack), 'cambiar el insumo');
   else if (t.dataset.imin && val >= 0) guardarYRefrescar(sb.from('insumos').update({ minimo: val }).eq('id', +t.dataset.imin), 'cambiar el mínimo');
 });
-function nuevoProducto() {
-  const cats = [...new Set(S.prods.map((p) => p.categoria))];
-  modal(`<h2>Nuevo producto</h2>
-    <label class="campo" for="pNom">Nombre</label><input class="in" id="pNom" placeholder="Ej. Difusor 125ml Lavanda">
-    <label class="campo" for="pCat">Categoría</label><input class="in" id="pCat" list="cats" placeholder="Ej. Difusores 125ml"><datalist id="cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
-    <label class="campo" for="pPre">Precio de venta ($)</label><input class="in" id="pPre" type="number" inputmode="decimal" min="0" step="any">
-    <label class="campo" for="pCopia">Copiar la receta de (opcional)</label><select class="in" id="pCopia"><option value="">— Ninguno —</option>${S.prods.map((p) => `<option value="${p.id}">${esc(p.nombre)}</option>`).join('')}</select>
-    <p class="muted" style="font-size:14px">Después, en "Precios y recetas", ajustás qué insumos lleva (por ejemplo, cambiar el líquido por el del aroma nuevo).</p>
-    <div class="fila"><button class="btn lite" data-cerrar>Cancelar</button><button class="btn" id="pOk">Agregar</button></div>`, (c, cerrar) => {
+function editarProducto(p = null, duplicar = false) {
+  // Crear (p = null), editar, o duplicar (copia nombre, precio y receta en un producto nuevo)
+  const nuevo = !p || duplicar;
+  const cats = [...new Set(S.prods.map((x) => x.categoria))];
+  let filas = p ? S.receta.filter((r) => r.producto_id === p.id).map((r) => ({ insumo_id: r.insumo_id, cantidad: r.cantidad })) : [];
+  const titulo = duplicar ? 'Duplicar producto' : nuevo ? 'Nuevo producto' : 'Editar producto';
+  modal(`<h2>${titulo}</h2>
+    ${duplicar ? `<p class="muted" style="font-size:14px;margin-top:-4px">Copia de "${esc(p.nombre)}". Cambiá el nombre y ajustá la receta (por ejemplo, el envase y la cantidad de líquido).</p>` : ''}
+    <label class="campo" for="pNom">Nombre</label><input class="in" id="pNom" value="${esc(p ? (duplicar ? p.nombre + ' (copia)' : p.nombre) : '')}" placeholder="Ej. Difusor 250ml Cher">
+    <div class="fila"><div><label class="campo" for="pCat">Categoría</label><input class="in" id="pCat" list="cats" value="${esc(p?.categoria || '')}" placeholder="Ej. Difusores 250ml"><datalist id="cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></div>
+    <div><label class="campo" for="pPre">Precio de venta ($)</label><input class="in" id="pPre" type="number" inputmode="decimal" min="0" step="any" value="${p ? p.precio : ''}"></div></div>
+    <label class="check"><input type="checkbox" id="pAct" ${!p || p.activo ? 'checked' : ''}> Se vende (aparece en Vender)</label>
+    <h3>Receta</h3>
+    <div id="pRec"></div>
+    <button class="btn lite" id="pRecMas" style="margin-top:8px">+ Agregar insumo</button>
+    <p class="muted" style="font-size:13.5px">¿Falta un insumo? Crealo en Stock › Insumos › Nuevo insumo y volvé.</p>
+    <div class="costo-est" id="pCosto"></div>
+    <div class="fila"><button class="btn lite" data-cerrar>Cancelar</button><button class="btn" id="pOk">${nuevo ? 'Crear producto' : 'Guardar cambios'}</button></div>`, (c, cerrar) => {
+    const opts = (sel) => `<option value="">Elegí un insumo…</option>` + [...new Set(S.ins.map((i) => i.grupo))].map((g) => {
+      const lista = S.ins.filter((i) => i.grupo === g && (i.activo || i.id === +sel));
+      return lista.length ? `<optgroup label="${esc(g)}">${lista.map((i) => `<option value="${i.id}" ${+sel === i.id ? 'selected' : ''}>${esc(i.nombre)}${i.activo ? '' : ' (desactivado)'}</option>`).join('')}</optgroup>` : '';
+    }).join('');
+    const costo = () => {
+      const tot = filas.reduce((a, f) => a + (+f.cantidad || 0) * (insumo(+f.insumo_id)?.costo || 0), 0), pre = +$('#pPre', c).value || 0;
+      $('#pCosto', c).innerHTML = `Costo según la receta: <b class="num">${plata(tot)}</b>${pre ? ` · ganancia <b class="num">${plata(pre - tot)}</b> (${Math.round(((pre - tot) / pre) * 100)}%)` : ''}`;
+    };
+    const pintar = () => {
+      $('#pRec', c).innerHTML = filas.length ? filas.map((f, k) => { const i = insumo(+f.insumo_id); return `<div class="rf" data-k="${k}">
+        <select class="in" data-rf="insumo_id" aria-label="Insumo">${opts(f.insumo_id)}</select>
+        <div class="rf-cant"><input class="in" type="number" inputmode="decimal" min="0" step="any" data-rf="cantidad" value="${esc(f.cantidad)}" aria-label="Cantidad"><span class="muted">${i?.unidad === 'ml' ? 'ml' : 'u'}</span></div>
+        <button class="mini" data-rfdel="${k}" aria-label="Quitar insumo">✕</button></div>`; }).join('')
+        : '<p class="muted">Sin insumos todavía. Sin receta, el producto no descuenta stock ni tiene costo.</p>';
+      costo();
+    };
+    pintar();
+    $('#pRecMas', c).onclick = () => { filas.push({ insumo_id: '', cantidad: 1 }); pintar(); $$('#pRec select', c).at(-1)?.focus(); };
+    c.oninput = (e) => {
+      const row = e.target.closest('[data-k]');
+      if (row && e.target.dataset.rf) { filas[+row.dataset.k][e.target.dataset.rf] = e.target.value; if (e.target.dataset.rf === 'insumo_id') pintar(); else costo(); }
+      if (e.target.id === 'pPre') costo();
+    };
+    $('#pRec', c).onclick = (e) => { const b = e.target.closest('[data-rfdel]'); if (b) { filas.splice(+b.dataset.rfdel, 1); pintar(); } };
     $('#pOk', c).onclick = async () => {
       const nombre = $('#pNom', c).value.trim(), categoria = $('#pCat', c).value.trim();
       if (!nombre || !categoria) return toast('Completá nombre y categoría', true);
-      const { data, error } = await sb.from('productos').insert({ nombre, categoria, precio: +$('#pPre', c).value || 0, orden: 1000 }).select().single();
-      if (error) return fallo(error, 'agregar el producto (¿ya existe ese nombre?)');
-      const copia = +$('#pCopia', c).value;
-      if (copia) {
-        const filas = S.receta.filter((r) => r.producto_id === copia).map((r) => ({ producto_id: data.id, insumo_id: r.insumo_id, cantidad: r.cantidad }));
-        if (filas.length) { const r = await sb.from('receta').insert(filas); if (r.error) fallo(r.error, 'copiar la receta'); }
+      const rec = filas.filter((f) => f.insumo_id && +f.cantidad > 0).map((f) => ({ insumo_id: +f.insumo_id, cantidad: +f.cantidad }));
+      if (new Set(rec.map((f) => f.insumo_id)).size !== rec.length) return toast('Hay un insumo repetido en la receta', true);
+      if (filas.some((f) => f.insumo_id && !(+f.cantidad > 0))) return toast('Revisá las cantidades de la receta', true);
+      const datos = { nombre, categoria, precio: +$('#pPre', c).value || 0, activo: $('#pAct', c).checked };
+      const ok = $('#pOk', c); ok.disabled = true;
+      let id = p?.id;
+      if (nuevo) {
+        const { data, error } = await sb.from('productos').insert({ ...datos, orden: (p?.orden ?? 1000) + (duplicar ? 0.5 : 0) | 0 }).select().single();
+        if (error) { ok.disabled = false; return fallo(error, 'crear el producto (¿ya existe ese nombre?)'); }
+        id = data.id;
+      } else {
+        const { error } = await sb.from('productos').update(datos).eq('id', id);
+        if (error) { ok.disabled = false; return fallo(error, 'guardar el producto (¿ya existe ese nombre?)'); }
+        // Quita de la receta los insumos que se sacaron
+        const quitar = S.receta.filter((r) => r.producto_id === id && !rec.some((f) => f.insumo_id === r.insumo_id)).map((r) => r.id);
+        if (quitar.length) { const r = await sb.from('receta').delete().in('id', quitar); if (r.error) { ok.disabled = false; return fallo(r.error, 'actualizar la receta'); } }
       }
-      cerrar(); toast('Producto agregado'); await cargarCatalogo(); pintarStock();
-      $(`details[data-p="${data.id}"]`)?.setAttribute('open', '');
-      $(`details[data-p="${data.id}"]`)?.scrollIntoView({ block: 'center' });
+      if (rec.length) {
+        const r = await sb.from('receta').upsert(rec.map((f) => ({ producto_id: id, ...f })), { onConflict: 'producto_id,insumo_id' });
+        if (r.error) { ok.disabled = false; return fallo(r.error, 'guardar la receta'); }
+      }
+      cerrar(); toast(nuevo ? 'Producto creado' : 'Cambios guardados'); await cargarCatalogo(); pintarStock();
+      const d = $(`details[data-p="${id}"]`); d?.setAttribute('open', ''); d?.scrollIntoView({ block: 'center' });
     };
-  });
+  }, 'ancha');
 }
 
 /* ---------- COMPRAS ---------- */

@@ -235,3 +235,17 @@ details.tarjeta[open]{border-color:var(--taupe)}
 .offline{position:fixed;top:0;left:0;right:0;background:var(--bad);color:var(--on-brand);text-align:center;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;z-index:70;font-size:14px;font-weight:500}
 .offline[hidden]{display:none}
 .sec-pack{margin-top:30px}
+
+/* Altas y edición de insumos y productos */
+.caja.ancha{max-width:600px}
+.link{background:none;border:0;padding:4px 2px;min-height:32px;color:var(--brand);font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.nom-ins{margin-right:6px}
+.ri-ver{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:15px}
+.ri-ver:last-child{border-bottom:0}
+.ri-desact{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)}
+details.desact{margin-top:26px}
+.rf{display:grid;grid-template-columns:minmax(0,1fr) 130px 44px;gap:8px;align-items:center;margin-top:8px}
+.rf-cant{display:flex;align-items:center;gap:6px}
+.rf-cant input{text-align:right}
+.costo-est{background:var(--rose);border-radius:var(--r);padding:10px 14px;margin-top:14px;font-size:15px}
+@media(max-width:600px){.rf{grid-template-columns:minmax(0,1fr) 44px}.rf select{grid-column:1/-1}.rf .rf-cant{grid-column:1}}
